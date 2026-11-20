@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">ВУЗ Таймлайн</string>
+    <string name="nav_schedule">Расписание</string>
+    <string name="nav_max">MAX</string>
+    <string name="nav_notifications">Уведомления</string>
+    <string name="nav_profile">Профиль</string>
+    <string name="auth_title">ВУЗ Таймлайн</string>
+    <string name="auth_subtitle">Компактное расписание пар, уведомления и автозагрузка недели из MAX с синхронизацией в облаке</string>
+    <string name="auth_sign_in_google">Войти через Google</string>
+    <string name="auth_max_hint">Автоматическая загрузка расписания напрямую из @vuz_schedule_bot в MAX</string>
+    <string name="notif_channel_name">Предстоящие пары</string>
+    <string name="notif_channel_desc">Напоминания о начале занятий, номере аудитории и преподавателе</string>
+    <string name="widget_minimal_label">ВУЗ: Ближайшая пара</string>
+    <string name="widget_minimal_desc">Минималистичный виджет: следующая или текущая пара, корпус, аудитория и время до начала/конца</string>
+    <string name="widget_large_label">ВУЗ: Расписание дня</string>
+    <string name="widget_large_desc">Большой виджет: перелистывание Сегодня/Завтра, время пар, корпус, аудитория и тип занятия</string>
+    <string name="widget_day_today">Сегодня</string>
+    <string name="widget_day_tomorrow">Завтра</string>
+    <string name="widget_refresh_desc">Обновить виджет</string>
+    <string name="widget_toggle_day_desc">Переключить день: сегодня или завтра</string>
+    <string name="widget_prev_day_desc">Предыдущий день</string>
+    <string name="widget_next_day_desc">Следующий день</string>
+</resources>

@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidStudentProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.universityName is string && data.universityName.size() <= 150 &&
+             data.groupName is string && data.groupName.size() <= 60 &&
+             data.subgroup is string && data.subgroup.size() <= 30 &&
+             data.maxUsername is string && data.maxUsername.size() <= 64 &&
+             data.scheduleSourceUrl is string && data.scheduleSourceUrl.size() <= 500 &&
+             data.scheduleSourceType in ['ICAL', 'JSON', 'MANUAL'] &&
+             data.portalUrl is string && data.portalUrl.size() <= 500 &&
+             data.weekParityOffset is int && data.weekParityOffset >= 0 && data.weekParityOffset <= 1 &&
+             data.reminderMinutesBefore is int && data.reminderMinutesBefore in [5, 10, 15, 30, 60] &&
+             data.notificationsEnabled is bool &&
+             data.muteWeekends is bool &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.onboardingCompleted is bool &&
+             (!('lastSyncedAt' in data) || data.lastSyncedAt == null || isValidTimestamp(data.lastSyncedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidScheduleLesson(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.lessonType in ['LECTURE', 'PRACTICE', 'LAB', 'SEMINAR', 'EXAM', 'OTHER'] &&
+             data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 7 &&
+             data.specificDate is string && data.specificDate.size() <= 10 &&
+             (data.specificDate.size() == 0 || data.specificDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+             data.weekParity in ['ALL', 'ODD', 'EVEN'] &&
+             data.startTime is string && data.startTime.size() == 5 &&
+             data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+             data.endTime is string && data.endTime.size() == 5 &&
+             data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+             data.room is string && data.room.size() <= 100 &&
+             data.teacher is string && data.teacher.size() <= 120 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.source in ['ICAL', 'JSON', 'MANUAL'] &&
+             data.externalUid is string && data.externalUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGradeRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 150 &&
+             data.semester is int && data.semester >= 1 && data.semester <= 12 &&
+             data.assessmentType in ['EXAM', 'CREDIT', 'DIFF_CREDIT', 'COURSEWORK'] &&
+             data.gradeLabel is string && data.gradeLabel.size() >= 1 && data.gradeLabel.size() <= 30 &&
+             data.numericScore is int && data.numericScore >= 0 && data.numericScore <= 100 &&
+             data.credits is int && data.credits >= 0 && data.credits <= 20 &&
+             data.teacher is string && data.teacher.size() <= 120 &&
+             data.dateLabel is string && data.dateLabel.size() <= 30 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudentDeadline(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.subject is string && data.subject.size() <= 150 &&
+             data.dueDateMillis is int && data.dueDateMillis >= 0 &&
+             data.priority in ['LOW', 'MEDIUM', 'HIGH'] &&
+             data.completed is bool &&
+             data.notes is string && data.notes.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email', 'universityName', 'groupName',
+                         'subgroup', 'maxUsername', 'scheduleSourceUrl', 'scheduleSourceType',
+                         'portalUrl', 'weekParityOffset', 'reminderMinutesBefore',
+                         'notificationsEnabled', 'muteWeekends', 'themeMode',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'universityName', 'groupName',
+                         'subgroup', 'maxUsername', 'scheduleSourceUrl', 'scheduleSourceType',
+                         'portalUrl', 'weekParityOffset', 'reminderMinutesBefore',
+                         'notificationsEnabled', 'muteWeekends', 'themeMode',
+                         'onboardingCompleted', 'lastSyncedAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidStudentProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidStudentProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'universityName', 'groupName', 'subgroup',
+                         'maxUsername', 'scheduleSourceUrl', 'scheduleSourceType', 'portalUrl',
+                         'weekParityOffset', 'reminderMinutesBefore', 'notificationsEnabled',
+                         'muteWeekends', 'themeMode', 'onboardingCompleted', 'lastSyncedAt',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /lessons/{lessonId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(lessonId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(lessonId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'lessonType', 'dayOfWeek', 'specificDate',
+                           'weekParity', 'startTime', 'endTime', 'room', 'teacher',
+                           'notes', 'source', 'externalUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'lessonType', 'dayOfWeek', 'specificDate',
+                           'weekParity', 'startTime', 'endTime', 'room', 'teacher',
+                           'notes', 'source', 'externalUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidScheduleLesson(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(lessonId) &&
+                         isValidScheduleLesson(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'lessonType', 'dayOfWeek', 'specificDate', 'weekParity',
+                           'startTime', 'endTime', 'room', 'teacher', 'notes', 'source',
+                           'externalUid', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(lessonId);
+      }
+
+      match /grades/{gradeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(gradeId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(gradeId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'semester', 'assessmentType', 'gradeLabel',
+                           'numericScore', 'credits', 'teacher', 'dateLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'semester', 'assessmentType', 'gradeLabel',
+                           'numericScore', 'credits', 'teacher', 'dateLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidGradeRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(gradeId) &&
+                         isValidGradeRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'subject', 'semester', 'assessmentType', 'gradeLabel',
+                           'numericScore', 'credits', 'teacher', 'dateLabel', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(gradeId);
+      }
+
+      match /deadlines/{deadlineId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(deadlineId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deadlineId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'subject', 'dueDateMillis', 'priority',
+                           'completed', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'subject', 'dueDateMillis', 'priority',
+                           'completed', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStudentDeadline(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deadlineId) &&
+                         isValidStudentDeadline(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'subject', 'dueDateMillis', 'priority', 'completed',
+                           'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deadlineId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ВУЗ Таймлайн",
+  "description": "Компактный минималистичный календарь-таймлайн университетского расписания с импортом iCal/API, облачной синхронизацией, напоминаниями о парах, привязкой MAX (@vuz_schedule_bot) и встроенным личным кабинетом студента.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

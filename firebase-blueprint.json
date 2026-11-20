@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Authenticated student profile, university group settings, MAX profile link, schedule sync source, portal URL, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Student display name." },
+        "email": { "type": "string", "description": "Google account email." },
+        "universityName": { "type": "string", "description": "University title." },
+        "groupName": { "type": "string", "description": "Academic group code." },
+        "subgroup": { "type": "string", "description": "Optional subgroup number." },
+        "maxUsername": { "type": "string", "description": "Linked MAX messenger handle." },
+        "scheduleSourceUrl": { "type": "string", "description": "University iCal (.ics) or JSON schedule feed URL." },
+        "scheduleSourceType": { "type": "string", "enum": ["ICAL", "JSON", "MANUAL"] },
+        "portalUrl": { "type": "string", "description": "University student portal URL for WebView." },
+        "weekParityOffset": { "type": "integer", "description": "0 or 1 offset for numerator/denominator week calculation." },
+        "reminderMinutesBefore": { "type": "integer", "description": "Minutes before class to trigger local reminder." },
+        "notificationsEnabled": { "type": "boolean", "description": "Master toggle for upcoming class reminders." },
+        "muteWeekends": { "type": "boolean", "description": "Mute class reminders on Saturday/Sunday." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether initial setup wizard was completed." },
+        "lastSyncedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last iCal/API sync (FieldValue.serverTimestamp())." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "universityName",
+        "groupName",
+        "subgroup",
+        "maxUsername",
+        "scheduleSourceUrl",
+        "scheduleSourceType",
+        "portalUrl",
+        "weekParityOffset",
+        "reminderMinutesBefore",
+        "notificationsEnabled",
+        "muteWeekends",
+        "themeMode",
+        "onboardingCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduleLesson": {
+      "title": "ScheduleLesson",
+      "description": "A single class, seminar, lab, or exam entry on the student's timeline.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "lessonType": { "type": "string", "enum": ["LECTURE", "PRACTICE", "LAB", "SEMINAR", "EXAM", "OTHER"] },
+        "dayOfWeek": { "type": "integer", "description": "ISO day of week 1 (Mon) to 7 (Sun)." },
+        "specificDate": { "type": "string", "description": "Empty string for recurring weekly class, or YYYY-MM-DD for one-off date." },
+        "weekParity": { "type": "string", "enum": ["ALL", "ODD", "EVEN"] },
+        "startTime": { "type": "string", "description": "HH:mm 24-hour format." },
+        "endTime": { "type": "string", "description": "HH:mm 24-hour format." },
+        "room": { "type": "string" },
+        "teacher": { "type": "string" },
+        "notes": { "type": "string" },
+        "source": { "type": "string", "enum": ["ICAL", "JSON", "MANUAL"] },
+        "externalUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "title",
+        "lessonType",
+        "dayOfWeek",
+        "specificDate",
+        "weekParity",
+        "startTime",
+        "endTime",
+        "room",
+        "teacher",
+        "notes",
+        "source",
+        "externalUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GradeRecord": {
+      "title": "GradeRecord",
+      "description": "Semester grade or credit entry in the student's digital gradebook.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "semester": { "type": "integer" },
+        "assessmentType": { "type": "string", "enum": ["EXAM", "CREDIT", "DIFF_CREDIT", "COURSEWORK"] },
+        "gradeLabel": { "type": "string" },
+        "numericScore": { "type": "integer" },
+        "credits": { "type": "integer" },
+        "teacher": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "semester",
+        "assessmentType",
+        "gradeLabel",
+        "numericScore",
+        "credits",
+        "teacher",
+        "dateLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentDeadline": {
+      "title": "StudentDeadline",
+      "description": "Assignment, lab report, or coursework deadline tracked by the student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "dueDateMillis": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subject",
+        "dueDateMillis",
+        "priority",
+        "completed",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Per-user student profile and settings."
+    },
+    "/users/{userId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/ScheduleLesson" },
+      "description": "Per-user synced and manual schedule lessons."
+    },
+    "/users/{userId}/grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/GradeRecord" },
+      "description": "Per-user digital gradebook entries."
+    },
+    "/users/{userId}/deadlines/{deadlineId}": {
+      "schema": { "$ref": "#/entities/StudentDeadline" },
+      "description": "Per-user coursework and assignment deadlines."
+    }
+  }
+}
