@@ -2,7 +2,7 @@
   "entities": {
     "StudentProfile": {
       "title": "StudentProfile",
-      "description": "Authenticated student profile, university group settings, MAX profile link, schedule sync source, portal URL, and notification preferences.",
+      "description": "Authenticated student profile, university group settings, MAX profile link, schedule sync source, portal URL, sharing links, and notification preferences.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
@@ -21,6 +21,10 @@
         "muteWeekends": { "type": "boolean", "description": "Mute class reminders on Saturday/Sunday." },
         "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
         "onboardingCompleted": { "type": "boolean", "description": "Whether initial setup wizard was completed." },
+        "shareKey": { "type": "string", "description": "Optional host invite key when sharing own schedule." },
+        "linkedHostUserId": { "type": "string", "description": "Optional host userId when viewing a shared schedule." },
+        "linkedHostName": { "type": "string", "description": "Optional host display/group label." },
+        "linkedShareKey": { "type": "string", "description": "Optional invite key used to connect to host." },
         "lastSyncedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last iCal/API sync (FieldValue.serverTimestamp())." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
@@ -54,6 +58,7 @@
         "userId": { "type": "string" },
         "title": { "type": "string" },
         "lessonType": { "type": "string", "enum": ["LECTURE", "PRACTICE", "LAB", "SEMINAR", "EXAM", "OTHER"] },
+        "customLessonType": { "type": "string", "description": "Optional user-defined lesson type label (e.g. Зачёт, Коллоквиум)." },
         "dayOfWeek": { "type": "integer", "description": "ISO day of week 1 (Mon) to 7 (Sun)." },
         "specificDate": { "type": "string", "description": "Empty string for recurring weekly class, or YYYY-MM-DD for one-off date." },
         "weekParity": { "type": "string", "enum": ["ALL", "ODD", "EVEN"] },
@@ -142,6 +147,151 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ShareDirectoryEntry": {
+      "title": "ShareDirectoryEntry",
+      "description": "Exact-key-resolvable entry mapping a special share key to a host schedule without exposing host PII or MAX credentials.",
+      "type": "object",
+      "properties": {
+        "shareKey": { "type": "string" },
+        "hostUserId": { "type": "string" },
+        "hostDisplayName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "universityName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shareKey",
+        "hostUserId",
+        "hostDisplayName",
+        "groupName",
+        "universityName",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduleShareHostMeta": {
+      "title": "ScheduleShareHostMeta",
+      "description": "Shared schedule metadata published by a host for approved clients.",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "shareKey": { "type": "string" },
+        "hostDisplayName": { "type": "string" },
+        "universityName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "weekParityOffset": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "lastSyncedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUserId",
+        "shareKey",
+        "hostDisplayName",
+        "universityName",
+        "groupName",
+        "weekParityOffset",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedClientRecord": {
+      "title": "SharedClientRecord",
+      "description": "Client connection request / approved membership (Android or iPhone HTML) under a host's shared schedule.",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "clientUserId": { "type": "string" },
+        "shareKey": { "type": "string" },
+        "clientDisplayName": { "type": "string" },
+        "clientEmail": { "type": "string" },
+        "clientType": { "type": "string", "enum": ["ANDROID", "IPHONE_HTML"] },
+        "webToken": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUserId",
+        "clientUserId",
+        "shareKey",
+        "clientDisplayName",
+        "clientEmail",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedScheduleSnapshot": {
+      "title": "SharedScheduleSnapshot",
+      "description": "Server-mirrored schedule snapshot readable by the host and authorized clients.",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "universityName": { "type": "string" },
+        "weekParityOffset": { "type": "integer" },
+        "lessons": { "type": "array", "description": "Bounded array (<=200) of sanitized lesson objects." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUserId",
+        "groupName",
+        "universityName",
+        "weekParityOffset",
+        "lessons",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebFeedPrivateConfig": {
+      "title": "WebFeedPrivateConfig",
+      "description": "Host-only document storing the rotatable secret feed ID used by live iPhone HTML clients.",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "webFeedSecret": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUserId",
+        "webFeedSecret",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebShareAccessRecord": {
+      "title": "WebShareAccessRecord",
+      "description": "Per-iPhone-HTML token ticket gating access to the current rotatable web snapshot and supporting instant per-client revocation.",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "webToken": { "type": "string" },
+        "shareKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED"] },
+        "feedSecret": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostUserId",
+        "clientId",
+        "webToken",
+        "shareKey",
+        "status",
+        "feedSecret",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -160,6 +310,34 @@
     "/users/{userId}/deadlines/{deadlineId}": {
       "schema": { "$ref": "#/entities/StudentDeadline" },
       "description": "Per-user coursework and assignment deadlines."
+    },
+    "/shareDirectory/{shareKey}": {
+      "schema": { "$ref": "#/entities/ShareDirectoryEntry" },
+      "description": "Key-indexed lookup mapping an invite key to a host schedule."
+    },
+    "/scheduleShares/{hostUserId}": {
+      "schema": { "$ref": "#/entities/ScheduleShareHostMeta" },
+      "description": "Host schedule share metadata accessible to host and approved clients."
+    },
+    "/scheduleShares/{hostUserId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/WebFeedPrivateConfig" },
+      "description": "Host-only web feed configuration storing the rotatable web snapshot secret."
+    },
+    "/scheduleShares/{hostUserId}/clients/{clientUserId}": {
+      "schema": { "$ref": "#/entities/SharedClientRecord" },
+      "description": "Pending and approved Android and iPhone HTML client connections managed by the host."
+    },
+    "/scheduleShares/{hostUserId}/webAccess/{webToken}": {
+      "schema": { "$ref": "#/entities/WebShareAccessRecord" },
+      "description": "Token-keyed access ticket for iPhone HTML clients."
+    },
+    "/scheduleShares/{hostUserId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/SharedScheduleSnapshot" },
+      "description": "Published schedule snapshot document ('current') readable by host and approved Android clients."
+    },
+    "/scheduleShares/{hostUserId}/webSnapshots/{feedSecret}": {
+      "schema": { "$ref": "#/entities/SharedScheduleSnapshot" },
+      "description": "Rotatable live schedule snapshot readable by active iPhone HTML clients holding the current feedSecret."
     }
   }
 }

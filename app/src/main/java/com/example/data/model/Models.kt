@@ -24,7 +24,7 @@ enum class ScheduleSourceType(val labelRu: String) {
 }
 
 enum class LessonType(val labelRu: String, val shortRu: String) {
-    LECTURE("Лекция", "Л"),
+    LECTURE("Лекция", "ЛЕК"),
     PRACTICE("Практика", "П"),
     LAB("Лабораторная", "Лаб."),
     SEMINAR("Семинар", "Сем."),
@@ -82,6 +82,36 @@ enum class ThemeMode(val labelRu: String) {
     }
 }
 
+enum class WidgetThemeStyle(val labelRu: String) {
+    MATERIAL_YOU("Material You"),
+    LIQUID_GLASS("Liquid Glass");
+
+    companion object {
+        fun fromRaw(raw: String?): WidgetThemeStyle =
+            entries.firstOrNull { it.name == raw } ?: MATERIAL_YOU
+    }
+}
+
+enum class ShareClientStatus(val labelRu: String) {
+    PENDING("Ожидает подтверждения"),
+    APPROVED("Подтверждён");
+
+    companion object {
+        fun fromRaw(raw: String?): ShareClientStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class ShareClientType(val labelRu: String) {
+    ANDROID("Android"),
+    IPHONE_HTML("iPhone HTML");
+
+    companion object {
+        fun fromRaw(raw: String?): ShareClientType =
+            entries.firstOrNull { it.name == raw } ?: ANDROID
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class StudentProfile(
@@ -101,6 +131,10 @@ data class StudentProfile(
     val muteWeekends: Boolean = false,
     val themeMode: String = ThemeMode.SYSTEM.name,
     val onboardingCompleted: Boolean = false,
+    val shareKey: String = "",
+    val linkedHostUserId: String = "",
+    val linkedHostName: String = "",
+    val linkedShareKey: String = "",
     @ServerTimestamp val lastSyncedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -111,11 +145,59 @@ data class StudentProfile(
 
 @Keep
 @IgnoreExtraProperties
+data class ShareDirectoryEntry(
+    val shareKey: String = "",
+    val hostUserId: String = "",
+    val hostDisplayName: String = "",
+    val groupName: String = "",
+    val universityName: String = "",
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ScheduleShareHostMeta(
+    val hostUserId: String = "",
+    val shareKey: String = "",
+    val hostDisplayName: String = "",
+    val universityName: String = "",
+    val groupName: String = "",
+    val weekParityOffset: Long = 0L,
+    val active: Boolean = true,
+    @ServerTimestamp val lastSyncedAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SharedClientRecord(
+    @DocumentId val id: String = "",
+    val hostUserId: String = "",
+    val clientUserId: String = "",
+    val shareKey: String = "",
+    val clientDisplayName: String = "",
+    val clientEmail: String = "",
+    val clientType: String = ShareClientType.ANDROID.name,
+    val webToken: String = "",
+    val status: String = ShareClientStatus.PENDING.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedStatus(): ShareClientStatus = ShareClientStatus.fromRaw(status)
+    fun resolvedClientType(): ShareClientType = ShareClientType.fromRaw(clientType)
+}
+
+@Keep
+@IgnoreExtraProperties
 data class ScheduleLesson(
     @DocumentId val id: String = "",
     val userId: String = "",
     val title: String = "",
     val lessonType: String = LessonType.LECTURE.name,
+    val customLessonType: String = "",
     val dayOfWeek: Long = 1L,
     val specificDate: String = "",
     val weekParity: String = WeekParity.ALL.name,
@@ -130,6 +212,11 @@ data class ScheduleLesson(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun resolvedType(): LessonType = LessonType.fromRaw(lessonType)
+    fun resolvedTypeLabel(): String = customLessonType.trim().ifBlank { resolvedType().labelRu }
+    fun resolvedTypeShortRu(): String {
+        val custom = customLessonType.trim()
+        return if (custom.isNotEmpty()) custom.take(14) else resolvedType().shortRu
+    }
     fun resolvedParity(): WeekParity = WeekParity.fromRaw(weekParity)
     fun resolvedSource(): ScheduleSourceType = ScheduleSourceType.fromRaw(source)
 
@@ -211,9 +298,9 @@ data class ScheduleLesson(
 
     companion object {
         private val SUBGROUP_AFTER_LABEL_REGEX =
-            Regex("(?iu)(?:п\\s*/\\s*г|п\\.\\s*г\\.?|подгруппа|подгр\\.?)\\s*№?\\s*([1-4])\\b")
+            Regex("(?iu)(?:п\\s*/\\s*г|п\\.\\s*г\\.?|пг|подгрупп[аеы]?|подгр\\.?)\\s*№?\\s*([1-4])\\b")
         private val SUBGROUP_BEFORE_LABEL_REGEX =
-            Regex("(?iu)\\b([1-4])\\s*(?:[-–]?[яй]\\s*)?(?:п\\s*/\\s*г|п\\.\\s*г\\.?|подгруппа|подгр\\.?)")
+            Regex("(?iu)\\b([1-4])\\s*(?:[-–]?(?:я|й|ая)\\s*)?(?:п\\s*/\\s*г|п\\.\\s*г\\.?|пг|подгрупп[аеы]?|подгр\\.?)")
 
         fun normalizeSelectedSubgroup(raw: String?): Int? {
             val trimmed = raw?.trim().orEmpty()

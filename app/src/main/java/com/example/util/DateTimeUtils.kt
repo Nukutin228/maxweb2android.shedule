@@ -234,6 +234,21 @@ object DateTimeUtils {
         }
     }
 
+    fun formatCountdownDdHhMm(totalMinutes: Int): String {
+        val safe = totalMinutes.coerceAtLeast(0)
+        val days = safe / (24 * 60)
+        val hours = (safe % (24 * 60)) / 60
+        val mins = safe % 60
+        return String.format(Locale.US, "%02d:%02d:%02d", days, hours, mins)
+    }
+
+    fun formatCountdownHhMm(totalMinutes: Int): String {
+        val safe = totalMinutes.coerceAtLeast(0)
+        val hours = safe / 60
+        val mins = safe % 60
+        return String.format(Locale.US, "%02d:%02d", hours, mins)
+    }
+
     fun lessonsForDate(
         allLessons: List<ScheduleLesson>,
         dateMillis: Long,

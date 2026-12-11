@@ -41,8 +41,8 @@ data class MaxWebSession(
 class MaxHtmlScheduleService(
     private val importEngine: ScheduleImportEngine = ScheduleImportEngine(),
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
@@ -115,6 +115,16 @@ class MaxHtmlScheduleService(
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_AUTO_SYNC_ENABLED, enabled)
+            .apply()
+    }
+
+    fun getLastSuccessfulSyncMillis(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_SYNC_AT, 0L)
+
+    fun markSuccessfulSync(context: Context, timestampMillis: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_LAST_SYNC_AT, timestampMillis)
             .apply()
     }
 
@@ -379,5 +389,6 @@ class MaxHtmlScheduleService(
         const val KEY_USER_AGENT = "user_agent"
         const val KEY_CAPTURED_AT = "captured_at"
         const val KEY_AUTO_SYNC_ENABLED = "auto_sync_enabled"
+        const val KEY_LAST_SYNC_AT = "last_sync_at"
     }
 }

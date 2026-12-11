@@ -1,7 +1,12 @@
 package com.example.ui.schedule
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,20 +14,25 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -51,17 +61,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -72,8 +87,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.example.data.model.ScheduleLesson
 import com.example.data.model.StudentDeadline
 import com.example.data.model.StudentProfile
@@ -92,6 +110,10 @@ fun TimelineScreen(
     nowTickMillis: Long,
     isSyncing: Boolean,
     syncStatusText: String? = null,
+    isViewingSharedSchedule: Boolean = false,
+    sharedHostGroup: String? = null,
+    sharedHostUni: String? = null,
+    sharedParityOffset: Int? = null,
     onSelectDate: (Long) -> Unit,
     onSelectWeekOffset: (Int) -> Unit,
     onJumpToToday: () -> Unit,
@@ -100,7 +122,9 @@ fun TimelineScreen(
     onSaveLesson: (ScheduleLesson, () -> Unit) -> Unit,
     onDeleteLesson: (String) -> Unit
 ) {
-    val parityOffset = (profile?.weekParityOffset ?: 0L).toInt()
+    val parityOffset = sharedParityOffset ?: (profile?.weekParityOffset ?: 0L).toInt()
+    val effectiveGroupName = sharedHostGroup?.takeIf { it.isNotBlank() } ?: profile?.groupName.orEmpty()
+    val effectiveUniversityName = sharedHostUni?.takeIf { it.isNotBlank() } ?: profile?.universityName.orEmpty()
     val selectedSubgroup = profile?.subgroup.orEmpty()
     val normalizedSubgroupNum = remember(selectedSubgroup) {
         ScheduleLesson.normalizeSelectedSubgroup(selectedSubgroup)
@@ -157,7 +181,7 @@ fun TimelineScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = profile?.groupName?.takeIf { it.isNotBlank() } ?: "Расписание",
+                                text = effectiveGroupName.takeIf { it.isNotBlank() } ?: "Расписание",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -176,12 +200,25 @@ fun TimelineScreen(
                                     )
                                 }
                             }
+                            if (isViewingSharedSchedule) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.testTag("shared_schedule_badge")
+                                ) {
+                                    Text(
+                                        text = "Сервер",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = buildString {
                                 append(selectedSlot.fullDateTitle)
-                                val uni = profile?.universityName.orEmpty()
-                                if (uni.isNotBlank()) append(" • $uni")
+                                if (effectiveUniversityName.isNotBlank()) append(" • $effectiveUniversityName")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,50 +250,52 @@ fun TimelineScreen(
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onOpenMaxConnect)
-                                .testTag("open_max_connect_header_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        if (!isViewingSharedSchedule) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenMaxConnect)
+                                    .testTag("open_max_connect_header_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Link,
-                                    contentDescription = "Открыть импорт MAX",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "MAX",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Link,
+                                        contentDescription = "Открыть импорт MAX",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "MAX",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
-                        }
 
-                        IconButton(
-                            onClick = onSyncNow,
-                            enabled = !isSyncing,
-                            modifier = Modifier.testTag("sync_schedule_button")
-                        ) {
-                            if (isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Обновить расписание из MAX",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            IconButton(
+                                onClick = onSyncNow,
+                                enabled = !isSyncing,
+                                modifier = Modifier.testTag("sync_schedule_button")
+                            ) {
+                                if (isSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "Обновить расписание из MAX",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -377,6 +416,7 @@ fun TimelineScreen(
                             EmptyDayView(
                                 hasAnyLessonsOverall = allLessons.isNotEmpty(),
                                 dayTitle = pageSlotTitle,
+                                isSharedReadOnly = isViewingSharedSchedule,
                                 onAddLesson = { showCreateSheet = true },
                                 onOpenMaxBot = onOpenMaxConnect
                             )
@@ -442,7 +482,15 @@ fun TimelineScreen(
                                         isPast = isPast,
                                         isOtherSubgroup = isOtherSubgroup,
                                         pendingDeadlinesCount = pendingDeadlinesCount,
-                                        onClick = { inspectedLesson = lesson }
+                                        onClick = { inspectedLesson = lesson },
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(220),
+                                            fadeOutSpec = tween(160),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
                                     )
                                 }
                             }
@@ -452,21 +500,23 @@ fun TimelineScreen(
             }
         }
 
-        // Clean Floating Action Button for adding a manual lesson
-        FloatingActionButton(
-            onClick = { showCreateSheet = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-                .testTag("add_lesson_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Добавить пару"
-            )
+        // Clean Floating Action Button for adding a manual lesson (hidden for read-only server subscribers)
+        if (!isViewingSharedSchedule) {
+            FloatingActionButton(
+                onClick = { showCreateSheet = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .testTag("add_lesson_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Добавить пару"
+                )
+            }
         }
     }
 
@@ -481,6 +531,7 @@ fun TimelineScreen(
             LessonDetailSheetContent(
                 lesson = activeDetail,
                 isOtherSubgroup = activeDetail.isOtherSubgroupFor(selectedSubgroup),
+                isSharedReadOnly = isViewingSharedSchedule,
                 relatedDeadlines = deadlines.filter {
                     !it.completed && it.subject.isNotBlank() &&
                         it.subject.equals(activeDetail.title, ignoreCase = true)
@@ -531,35 +582,62 @@ private fun WeekPillSelector(
         0 to "Текущая",
         1 to "Следующая"
     )
+    val selectedIdx = weekOptions.indexOfFirst { it.first == selectedWeekOffset }.coerceAtLeast(0)
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("week_selector_row")
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(3.dp)
+                .height(34.dp)
         ) {
-            weekOptions.forEach { (offset, label) ->
-                val selected = selectedWeekOffset == offset
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    shadowElevation = if (selected) 1.dp else 0.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onSelectWeekOffset(offset) }
-                        .testTag("week_option_$offset")
-                ) {
+            val segmentWidth = maxWidth / weekOptions.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIdx,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 400f
+                ),
+                label = "week_pill_indicator_offset"
+            )
+
+            // Smoothly gliding Material You indicator capsule
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shadowElevation = 1.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+            ) {}
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                weekOptions.forEach { (offset, label) ->
+                    val selected = selectedWeekOffset == offset
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 180),
+                        label = "week_pill_text_color_$offset"
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 7.dp),
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(13.dp))
+                            .clickable { onSelectWeekOffset(offset) }
+                            .testTag("week_option_$offset"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -567,11 +645,7 @@ private fun WeekPillSelector(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -643,217 +717,336 @@ private fun WeekStripRow(
     onScrubbingChange: (Boolean) -> Unit,
     onSelectDate: (Long) -> Unit
 ) {
+    if (slots.isEmpty()) return
+
+    val selectedIndex = slots.indexOfFirst { it.dateMillis == selectedDateMillis }.coerceAtLeast(0)
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    val pillPosition = remember { Animatable(selectedIndex.toFloat()) }
     val currentSlots by rememberUpdatedState(slots)
     val currentSelectedMillis by rememberUpdatedState(selectedDateMillis)
     val currentOnSelectDate by rememberUpdatedState(onSelectDate)
     val currentOnScrubbingChange by rememberUpdatedState(onScrubbingChange)
-    val haptic = LocalHapticFeedback.current
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isScrubbing) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    LaunchedEffect(selectedIndex, isScrubbing) {
+        if (!isScrubbing) {
+            pillPosition.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 420f
+                )
+            )
+        }
+    }
+
+    val pillScaleX by animateFloatAsState(
+        targetValue = if (isScrubbing) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+        label = "day_slider_pill_scale_x"
+    )
+    val pillScaleY by animateFloatAsState(
+        targetValue = if (isScrubbing) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+        label = "day_slider_pill_scale_y"
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (isScrubbing) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
         } else {
             Color.Transparent
         },
+        animationSpec = tween(durationMillis = 160),
+        label = "day_slider_track_color"
+    )
+
+    val colorScheme = MaterialTheme.colorScheme
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = trackColor,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("week_day_slider_strip")
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (isScrubbing) 2.dp else 0.dp, vertical = 1.dp)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val initialSlots = currentSlots
-                        if (initialSlots.isEmpty()) return@awaitEachGesture
+                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .height(60.dp)
+        ) {
+            val trackWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val slotWidthDp = maxWidth / slots.size
+            val slotWidthPx = trackWidthPx / slots.size
+            val pillOffsetPx = (pillPosition.value * slotWidthPx).roundToInt()
 
-                        fun indexForX(x: Float, count: Int): Int {
-                            val w = size.width.toFloat().coerceAtLeast(1f)
-                            return ((x / w) * count).toInt().coerceIn(0, (count - 1).coerceAtLeast(0))
-                        }
+            // Smooth gliding Material You active day pill
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(x = pillOffsetPx, y = 0) }
+                    .width(slotWidthDp)
+                    .fillMaxHeight()
+                    .padding(horizontal = 2.dp)
+                    .graphicsLayer {
+                        scaleX = pillScaleX
+                        scaleY = pillScaleY
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                colorScheme.primary,
+                                lerp(colorScheme.primary, colorScheme.primaryContainer, 0.14f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = if (isScrubbing) 1.5.dp else 0.dp,
+                        color = if (isScrubbing) colorScheme.onPrimary.copy(alpha = 0.35f) else Color.Transparent,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+            )
 
-                        var lastIdx = indexForX(down.position.x, initialSlots.size)
-                        var scrubbing = false
-                        var cancelledByVerticalScroll = false
-                        var lastUpPos = down.position
-                        var elapsedMs = 0L
-                        val touchSlop = viewConfiguration.touchSlop
-                        val holdDelayMs = 170L
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(slots.size, trackWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val initialSlots = currentSlots
+                            if (initialSlots.isEmpty()) return@awaitEachGesture
 
-                        try {
-                            while (true) {
-                                val event = if (!scrubbing) {
-                                    val remaining = (holdDelayMs - elapsedMs).coerceAtLeast(1L)
-                                    withTimeoutOrNull(remaining) { awaitPointerEvent() }
-                                } else {
-                                    awaitPointerEvent()
+                            val count = initialSlots.size
+                            val slotW = (size.width.toFloat() / count).coerceAtLeast(1f)
+
+                            fun indexForX(x: Float, c: Int): Int =
+                                ((x / size.width.toFloat().coerceAtLeast(1f)) * c)
+                                    .toInt()
+                                    .coerceIn(0, (c - 1).coerceAtLeast(0))
+
+                            fun continuousIndexForX(x: Float): Float {
+                                val raw = (x / slotW) - 0.5f
+                                return when {
+                                    raw < 0f -> raw * 0.2f
+                                    raw > (count - 1).toFloat() ->
+                                        (count - 1).toFloat() + (raw - (count - 1).toFloat()) * 0.2f
+                                    else -> raw
                                 }
+                            }
 
-                                if (event == null) {
-                                    // Hold threshold reached -> activate slider scrubbing
-                                    scrubbing = true
-                                    currentOnScrubbingChange(true)
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val slot = currentSlots.getOrNull(lastIdx)
-                                    if (slot != null && slot.dateMillis != currentSelectedMillis) {
-                                        currentOnSelectDate(slot.dateMillis)
+                            var lastIdx = indexForX(down.position.x, count)
+                            var scrubbing = false
+                            var cancelledByVerticalScroll = false
+                            var lastUpPos = down.position
+                            var elapsedMs = 0L
+                            val touchSlop = viewConfiguration.touchSlop
+                            val holdDelayMs = 155L
+
+                            try {
+                                while (true) {
+                                    val event = if (!scrubbing) {
+                                        val remaining = (holdDelayMs - elapsedMs).coerceAtLeast(1L)
+                                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                    } else {
+                                        awaitPointerEvent()
                                     }
-                                    continue
-                                }
 
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                    ?: event.changes.firstOrNull()
-                                    ?: break
-
-                                if (!change.pressed) {
-                                    lastUpPos = change.position
-                                    if (scrubbing) change.consume()
-                                    break
-                                }
-
-                                elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(elapsedMs)
-                                val dx = abs(change.position.x - down.position.x)
-                                val dy = abs(change.position.y - down.position.y)
-
-                                if (!scrubbing) {
-                                    if (dy > touchSlop && dy > dx * 1.4f) {
-                                        cancelledByVerticalScroll = true
-                                        break
-                                    }
-                                    if (dx > touchSlop * 0.55f || elapsedMs >= holdDelayMs) {
+                                    if (event == null) {
                                         scrubbing = true
                                         currentOnScrubbingChange(true)
-                                        haptic.performHapticFeedback(
-                                            if (dx > touchSlop * 0.55f) {
-                                                HapticFeedbackType.TextHandleMove
-                                            } else {
-                                                HapticFeedbackType.LongPress
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        coroutineScope.launch {
+                                            pillPosition.animateTo(
+                                                targetValue = lastIdx.toFloat(),
+                                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f)
+                                            )
+                                        }
+                                        val slot = currentSlots.getOrNull(lastIdx)
+                                        if (slot != null && slot.dateMillis != currentSelectedMillis) {
+                                            currentOnSelectDate(slot.dateMillis)
+                                        }
+                                        continue
+                                    }
+
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+
+                                    if (!change.pressed) {
+                                        lastUpPos = change.position
+                                        if (scrubbing) change.consume()
+                                        break
+                                    }
+
+                                    elapsedMs = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(elapsedMs)
+                                    val dx = abs(change.position.x - down.position.x)
+                                    val dy = abs(change.position.y - down.position.y)
+
+                                    if (!scrubbing) {
+                                        if (dy > touchSlop && dy > dx * 1.4f) {
+                                            cancelledByVerticalScroll = true
+                                            break
+                                        }
+                                        if (dx > touchSlop * 0.5f || elapsedMs >= holdDelayMs) {
+                                            scrubbing = true
+                                            currentOnScrubbingChange(true)
+                                            haptic.performHapticFeedback(
+                                                if (dx > touchSlop * 0.5f) {
+                                                    HapticFeedbackType.TextHandleMove
+                                                } else {
+                                                    HapticFeedbackType.LongPress
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (scrubbing) {
+                                        change.consume()
+                                        val targetFloat = continuousIndexForX(change.position.x)
+                                        coroutineScope.launch {
+                                            pillPosition.snapTo(targetFloat)
+                                        }
+                                        val latestSlots = currentSlots
+                                        if (latestSlots.isNotEmpty()) {
+                                            val newIdx = targetFloat.roundToInt().coerceIn(0, latestSlots.lastIndex)
+                                            val slot = latestSlots.getOrNull(newIdx)
+                                            if (newIdx != lastIdx) {
+                                                lastIdx = newIdx
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (slot != null) {
+                                                    currentOnSelectDate(slot.dateMillis)
+                                                }
+                                            } else if (slot != null && slot.dateMillis != currentSelectedMillis) {
+                                                currentOnSelectDate(slot.dateMillis)
                                             }
-                                        )
+                                        }
                                     }
                                 }
 
                                 if (scrubbing) {
-                                    change.consume()
+                                    val latestSlots = currentSlots
+                                    val snapIdx = pillPosition.value.roundToInt().coerceIn(0, (latestSlots.size - 1).coerceAtLeast(0))
+                                    latestSlots.getOrNull(snapIdx)?.let { slot ->
+                                        if (slot.dateMillis != currentSelectedMillis) {
+                                            currentOnSelectDate(slot.dateMillis)
+                                        }
+                                    }
+                                    coroutineScope.launch {
+                                        pillPosition.animateTo(
+                                            targetValue = snapIdx.toFloat(),
+                                            animationSpec = spring(dampingRatio = 0.70f, stiffness = 420f)
+                                        )
+                                    }
+                                } else if (!cancelledByVerticalScroll) {
                                     val latestSlots = currentSlots
                                     if (latestSlots.isNotEmpty()) {
-                                        val newIdx = indexForX(change.position.x, latestSlots.size)
-                                        val slot = latestSlots.getOrNull(newIdx)
-                                        if (newIdx != lastIdx) {
-                                            lastIdx = newIdx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            if (slot != null) {
-                                                currentOnSelectDate(slot.dateMillis)
-                                            }
-                                        } else if (slot != null && slot.dateMillis != currentSelectedMillis) {
+                                        val tapIdx = indexForX(lastUpPos.x, latestSlots.size)
+                                        latestSlots.getOrNull(tapIdx)?.let { slot ->
                                             currentOnSelectDate(slot.dateMillis)
                                         }
                                     }
                                 }
-                            }
-
-                            if (!scrubbing && !cancelledByVerticalScroll) {
-                                val latestSlots = currentSlots
-                                if (latestSlots.isNotEmpty()) {
-                                    val tapIdx = indexForX(lastUpPos.x, latestSlots.size)
-                                    latestSlots.getOrNull(tapIdx)?.let { slot ->
-                                        currentOnSelectDate(slot.dateMillis)
-                                    }
+                            } finally {
+                                if (scrubbing) {
+                                    currentOnScrubbingChange(false)
                                 }
-                            }
-                        } finally {
-                            if (scrubbing) {
-                                currentOnScrubbingChange(false)
                             }
                         }
                     }
-                },
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            slots.forEach { slot ->
-                val selected = slot.dateMillis == selectedDateMillis
-                val pillScale by animateFloatAsState(
-                    targetValue = if (isScrubbing && selected) 1.07f else 1f,
-                    animationSpec = tween(durationMillis = 90),
-                    label = "day_pill_scale"
-                )
-                val count = remember(allLessons, slot.dateMillis, parityOffset, selectedSubgroup) {
-                    DateTimeUtils.lessonsForDate(
-                        allLessons, slot.dateMillis, parityOffset, null
-                    ).count { !it.isOtherSubgroupFor(selectedSubgroup) }
-                }
-                val border = if (!selected && slot.isToday) {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-                } else {
-                    null
-                }
+            ) {
+                slots.forEachIndexed { index, slot ->
+                    val selected = slot.dateMillis == selectedDateMillis
+                    val proximity = (1f - abs(pillPosition.value - index.toFloat())).coerceIn(0f, 1f)
+                    val count = remember(allLessons, slot.dateMillis, parityOffset, selectedSubgroup) {
+                        DateTimeUtils.lessonsForDate(
+                            allLessons, slot.dateMillis, parityOffset, null
+                        ).count { !it.isOtherSubgroupFor(selectedSubgroup) }
+                    }
+                    val border = if (proximity < 0.35f && slot.isToday) {
+                        BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.55f))
+                    } else {
+                        null
+                    }
+                    val todayBg = if (proximity < 0.35f && slot.isToday) {
+                        colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    } else {
+                        Color.Transparent
+                    }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = when {
-                        selected -> MaterialTheme.colorScheme.primary
-                        slot.isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        else -> Color.Transparent
-                    },
-                    shadowElevation = if (isScrubbing && selected) 4.dp else 0.dp,
-                    border = border,
-                    modifier = Modifier
-                        .weight(1f)
-                        .scale(pillScale)
-                        .clip(RoundedCornerShape(12.dp))
-                        .semantics {
-                            contentDescription = slot.fullDateTitle
-                            role = Role.Tab
-                            this.selected = selected
-                            onClick {
-                                onSelectDate(slot.dateMillis)
-                                true
+                    val dayLabelColor = lerp(
+                        start = if (slot.isToday) colorScheme.primary else colorScheme.onSurfaceVariant,
+                        stop = colorScheme.onPrimary.copy(alpha = 0.88f),
+                        fraction = proximity
+                    )
+                    val dayNumColor = lerp(
+                        start = if (slot.isToday) colorScheme.primary else colorScheme.onSurface,
+                        stop = colorScheme.onPrimary,
+                        fraction = proximity
+                    )
+                    val dotColor = lerp(
+                        start = colorScheme.primary.copy(alpha = 0.82f),
+                        stop = colorScheme.onPrimary,
+                        fraction = proximity
+                    )
+                    val contentScale = lerp(1f, if (isScrubbing) 1.09f else 1.04f, proximity)
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = todayBg,
+                        border = border,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = 2.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .semantics {
+                                contentDescription = slot.fullDateTitle
+                                role = Role.Tab
+                                this.selected = selected
+                                onClick {
+                                    onSelectDate(slot.dateMillis)
+                                    true
+                                }
                             }
-                        }
-                        .testTag("day_slot_${slot.dayOfWeekIso}")
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                            .testTag("day_slot_${slot.dayOfWeekIso}")
                     ) {
-                        Text(
-                            text = slot.shortDayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = when {
-                                selected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                slot.isToday -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = slot.dayOfMonth.toString(),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = when {
-                                selected -> MaterialTheme.colorScheme.onPrimary
-                                slot.isToday -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.height(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = contentScale
+                                    scaleY = contentScale
+                                }
                         ) {
-                            repeat(count.coerceAtMost(4)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                                        )
-                                )
+                            Text(
+                                text = slot.shortDayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = dayLabelColor
+                            )
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = slot.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = dayNumColor
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.height(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                repeat(count.coerceAtMost(4)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
                             }
                         }
                     }

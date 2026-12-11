@@ -3,10 +3,12 @@ package com.example.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import com.example.R
 import com.example.data.model.LessonType
 import com.example.data.model.ScheduleLesson
+import com.example.data.model.WidgetThemeStyle
 import com.example.util.DateTimeUtils
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +25,9 @@ data class WidgetNextLessonState(
     val lesson: ScheduleLesson,
     val isOngoing: Boolean,
     val isTomorrow: Boolean,
-    val countdownText: String
+    val countdownText: String,
+    val daysUntil: Int = 0,
+    val isBreak: Boolean = false
 )
 
 object WidgetScheduleStore {
@@ -33,6 +37,7 @@ object WidgetScheduleStore {
     private const val KEY_PARITY_OFFSET = "parity_offset"
     private const val KEY_SELECTED_SUBGROUP = "selected_subgroup"
     private const val KEY_UPDATED_AT = "updated_at_millis"
+    private const val KEY_WIDGET_STYLE = "widget_theme_style"
     private const val KEY_DAY_OFFSET_PREFIX = "large_widget_day_offset_"
 
     fun saveCache(
@@ -50,6 +55,7 @@ object WidgetScheduleStore {
                     put("id", lesson.id)
                     put("title", lesson.title)
                     put("lessonType", lesson.lessonType)
+                    put("customLessonType", lesson.customLessonType)
                     put("dayOfWeek", lesson.dayOfWeek)
                     put("specificDate", lesson.specificDate)
                     put("weekParity", lesson.weekParity)
@@ -93,6 +99,7 @@ object WidgetScheduleStore {
                             id = obj.optString("id"),
                             title = title,
                             lessonType = obj.optString("lessonType", LessonType.OTHER.name),
+                            customLessonType = obj.optString("customLessonType", ""),
                             dayOfWeek = obj.optLong("dayOfWeek", 1L),
                             specificDate = obj.optString("specificDate"),
                             weekParity = obj.optString("weekParity", "ALL"),
@@ -113,6 +120,19 @@ object WidgetScheduleStore {
             selectedSubgroup = selectedSubgroup,
             updatedAtMillis = updatedAt
         )
+    }
+
+    fun getWidgetStyle(context: Context): WidgetThemeStyle {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return WidgetThemeStyle.fromRaw(prefs.getString(KEY_WIDGET_STYLE, null))
+    }
+
+    fun setWidgetStyle(context: Context, style: WidgetThemeStyle) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_WIDGET_STYLE, style.name)
+            .apply()
     }
 
     fun getSelectedDayOffset(context: Context, appWidgetId: Int): Int {
@@ -177,6 +197,7 @@ object WidgetScheduleStore {
         lessons: List<ScheduleLesson>,
         parityOffset: Int,
         dayOffset: Int,
+        selectedSubgroup: String = "",
         nowMillis: Long = System.currentTimeMillis()
     ): List<ScheduleLesson> {
         val clamped = dayOffset.coerceIn(0, 1)
@@ -184,8 +205,9 @@ object WidgetScheduleStore {
             DateTimeUtils.startOfDayMillis(nowMillis),
             clamped
         )
+        val eligibleLessons = lessons.filterNot { it.isOtherSubgroupFor(selectedSubgroup) }
         return DateTimeUtils.lessonsForDate(
-            allLessons = lessons,
+            allLessons = eligibleLessons,
             dateMillis = targetDateMillis,
             parityOffset = parityOffset
         )
@@ -209,7 +231,7 @@ object WidgetScheduleStore {
             parityOffset = parityOffset
         )
 
-        // 1. Currently ongoing lesson -> show time until end of this lesson
+        // 1. Currently ongoing lesson -> show remaining DD:HH:MM until end
         val ongoing = todayLessons.firstOrNull { lesson ->
             val startMin = DateTimeUtils.parseMinutesOfDay(lesson.startTime)
             val endMin = DateTimeUtils.parseMinutesOfDay(lesson.endTime)
@@ -222,41 +244,57 @@ object WidgetScheduleStore {
                 lesson = ongoing,
                 isOngoing = true,
                 isTomorrow = false,
-                countdownText = "До конца ${DateTimeUtils.formatDurationRu(remaining)}"
+                countdownText = DateTimeUtils.formatCountdownDdHhMm(remaining),
+                daysUntil = 0
             )
         }
 
-        // 2. Next upcoming lesson today -> show time until it starts
+        // 2. Next upcoming lesson today -> if a lesson already ended today, show break "Перерыв HH:MM"
         val upcomingToday = todayLessons.firstOrNull { lesson ->
             DateTimeUtils.parseMinutesOfDay(lesson.startTime) > nowMinutes
         }
         if (upcomingToday != null) {
             val startMin = DateTimeUtils.parseMinutesOfDay(upcomingToday.startTime)
             val minutesUntil = (startMin - nowMinutes).coerceAtLeast(1)
+            val isBreakBetweenLessons = todayLessons.any { lesson ->
+                DateTimeUtils.parseMinutesOfDay(lesson.endTime) <= nowMinutes
+            }
+            val countdown = if (isBreakBetweenLessons) {
+                "Перерыв ${DateTimeUtils.formatCountdownHhMm(minutesUntil)}"
+            } else {
+                DateTimeUtils.formatCountdownDdHhMm(minutesUntil)
+            }
             return WidgetNextLessonState(
                 lesson = upcomingToday,
                 isOngoing = false,
                 isTomorrow = false,
-                countdownText = "До начала ${DateTimeUtils.formatDurationRu(minutesUntil)}"
+                countdownText = countdown,
+                daysUntil = 0,
+                isBreak = isBreakBetweenLessons
             )
         }
 
-        // 3. Fallback to tomorrow's first lesson
-        val tomorrowStart = DateTimeUtils.shiftDays(todayStart, 1)
-        val tomorrowFirst = DateTimeUtils.lessonsForDate(
-            allLessons = eligibleLessons,
-            dateMillis = tomorrowStart,
-            parityOffset = parityOffset
-        ).firstOrNull() ?: return null
+        // 3. Scan upcoming days (tomorrow up to 7 days ahead) for the next lesson
+        for (dayOffset in 1..7) {
+            val targetStart = DateTimeUtils.shiftDays(todayStart, dayOffset)
+            val nextLesson = DateTimeUtils.lessonsForDate(
+                allLessons = eligibleLessons,
+                dateMillis = targetStart,
+                parityOffset = parityOffset
+            ).firstOrNull() ?: continue
 
-        val startMin = DateTimeUtils.parseMinutesOfDay(tomorrowFirst.startTime)
-        val minutesUntil = ((24 * 60 - nowMinutes) + startMin).coerceAtLeast(1)
-        return WidgetNextLessonState(
-            lesson = tomorrowFirst,
-            isOngoing = false,
-            isTomorrow = true,
-            countdownText = "Завтра • до начала ${DateTimeUtils.formatDurationRu(minutesUntil)}"
-        )
+            val startMin = DateTimeUtils.parseMinutesOfDay(nextLesson.startTime)
+            val minutesUntil = (dayOffset * 24 * 60 - nowMinutes + startMin).coerceAtLeast(1)
+            return WidgetNextLessonState(
+                lesson = nextLesson,
+                isOngoing = false,
+                isTomorrow = dayOffset == 1,
+                countdownText = DateTimeUtils.formatCountdownDdHhMm(minutesUntil),
+                daysUntil = dayOffset
+            )
+        }
+
+        return null
     }
 
     fun formatLocationForWidget(lesson: ScheduleLesson): String {
@@ -272,11 +310,67 @@ object WidgetScheduleStore {
         }
     }
 
+    /**
+     * Returns true if [lesson] on the currently displayed [dayOffset] (0 = today, 1 = tomorrow)
+     * is the exact lesson targeted by [nextState]'s live countdown pill.
+     */
+    fun matchesCountdownTarget(
+        lesson: ScheduleLesson,
+        nextState: WidgetNextLessonState?,
+        dayOffset: Int
+    ): Boolean {
+        if (nextState == null) return false
+        val dayMatches = when (dayOffset.coerceIn(0, 1)) {
+            0 -> nextState.daysUntil == 0
+            1 -> nextState.isTomorrow && nextState.daysUntil == 1
+            else -> false
+        }
+        if (!dayMatches) return false
+        val target = nextState.lesson
+        if (lesson.id.isNotBlank() && target.id.isNotBlank()) {
+            return lesson.id == target.id
+        }
+        return lesson.startTime == target.startTime &&
+            lesson.endTime == target.endTime &&
+            lesson.title == target.title &&
+            lesson.specificDate == target.specificDate
+    }
+
     @DrawableRes
-    fun badgeDrawableFor(type: LessonType): Int = when (type) {
-        LessonType.LECTURE -> R.drawable.widget_bg_badge_lecture
-        LessonType.PRACTICE -> R.drawable.widget_bg_badge_practice
-        LessonType.LAB -> R.drawable.widget_bg_badge_lab
-        LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_bg_badge_other
+    fun badgeDrawableFor(
+        type: LessonType,
+        style: WidgetThemeStyle = WidgetThemeStyle.MATERIAL_YOU
+    ): Int = when (style) {
+        WidgetThemeStyle.MATERIAL_YOU -> when (type) {
+            LessonType.LECTURE -> R.drawable.widget_bg_badge_lecture
+            LessonType.PRACTICE -> R.drawable.widget_bg_badge_practice
+            LessonType.LAB -> R.drawable.widget_bg_badge_lab
+            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_bg_badge_other
+        }
+        WidgetThemeStyle.LIQUID_GLASS -> when (type) {
+            LessonType.LECTURE -> R.drawable.widget_glass_bg_badge_lecture
+            LessonType.PRACTICE -> R.drawable.widget_glass_bg_badge_practice
+            LessonType.LAB -> R.drawable.widget_glass_bg_badge_lab
+            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_glass_bg_badge_other
+        }
+    }
+
+    @ColorRes
+    fun badgeTextColorResFor(
+        type: LessonType,
+        style: WidgetThemeStyle = WidgetThemeStyle.MATERIAL_YOU
+    ): Int = when (style) {
+        WidgetThemeStyle.MATERIAL_YOU -> when (type) {
+            LessonType.LECTURE -> R.color.widget_on_badge_lecture
+            LessonType.PRACTICE -> R.color.widget_on_badge_practice
+            LessonType.LAB -> R.color.widget_on_badge_lab
+            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.color.widget_on_badge_other
+        }
+        WidgetThemeStyle.LIQUID_GLASS -> when (type) {
+            LessonType.LECTURE -> R.color.widget_glass_on_badge_lecture
+            LessonType.PRACTICE -> R.color.widget_glass_on_badge_practice
+            LessonType.LAB -> R.color.widget_glass_on_badge_lab
+            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.color.widget_glass_on_badge_other
+        }
     }
 }

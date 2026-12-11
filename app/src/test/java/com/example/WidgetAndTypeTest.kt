@@ -35,7 +35,7 @@ class WidgetAndTypeTest {
 
     @Test
     fun lessonTypeShortAbbreviationsMatchRequiredLetters() {
-        assertEquals("Л", LessonType.LECTURE.shortRu)
+        assertEquals("ЛЕК", LessonType.LECTURE.shortRu)
         assertEquals("П", LessonType.PRACTICE.shortRu)
         assertEquals("Лаб.", LessonType.LAB.shortRu)
     }
@@ -85,7 +85,8 @@ class WidgetAndTypeTest {
         assertEquals("Татарский язык и культура общения", beforeFirst!!.lesson.title)
         assertFalse(beforeFirst.isOngoing)
         assertFalse(beforeFirst.isTomorrow)
-        assertEquals("До начала 25 мин", beforeFirst.countdownText)
+        assertFalse(beforeFirst.isBreak)
+        assertEquals("00:00:25", beforeFirst.countdownText)
 
         // 2. Ongoing first lesson with 40 minutes remaining (12:10 -> 12:50)
         val duringFirst = WidgetScheduleStore.resolveNextOrCurrentLesson(
@@ -96,9 +97,31 @@ class WidgetAndTypeTest {
         assertNotNull(duringFirst)
         assertEquals("Татарский язык и культура общения", duringFirst!!.lesson.title)
         assertTrue(duringFirst.isOngoing)
-        assertEquals("До конца 40 мин", duringFirst.countdownText)
+        assertFalse(duringFirst.isBreak)
+        assertEquals("00:00:40", duringFirst.countdownText)
 
-        // 3. After today's last lesson (16:00) -> falls back to tomorrow's Physics lab
+        // 2b. Break between first (ends 12:50) and second (starts 13:50) lessons today
+        val duringBreakAtStart = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = lessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 11, 19, 12, 50)
+        )
+        assertNotNull(duringBreakAtStart)
+        assertEquals("История России", duringBreakAtStart!!.lesson.title)
+        assertTrue(duringBreakAtStart.isBreak)
+        assertFalse(duringBreakAtStart.isOngoing)
+        assertEquals("Перерыв 01:00", duringBreakAtStart.countdownText)
+
+        val duringBreakMid = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = lessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 11, 19, 13, 15)
+        )
+        assertNotNull(duringBreakMid)
+        assertTrue(duringBreakMid!!.isBreak)
+        assertEquals("Перерыв 00:35", duringBreakMid.countdownText)
+
+        // 3. After today's last lesson (16:00) -> falls back to tomorrow's Physics lab (21h 50m)
         val afterToday = WidgetScheduleStore.resolveNextOrCurrentLesson(
             lessons = lessons,
             parityOffset = 0,
@@ -107,9 +130,22 @@ class WidgetAndTypeTest {
         assertNotNull(afterToday)
         assertEquals("Физика, п/г 1", afterToday!!.lesson.title)
         assertTrue(afterToday.isTomorrow)
-        assertTrue(afterToday.countdownText.startsWith("Завтра • до начала"))
+        assertEquals(1, afterToday.daysUntil)
+        assertEquals("00:21:50", afterToday.countdownText)
 
-        // 4. Empty schedule returns null
+        // 4. Multi-day weekend gap (Tue 16:00 -> Thu 11:20 = 1d 19h 20m -> 01:19:20, or Mon 16:00 -> Thu 11:20 = 02:19:20)
+        val multiDayGap = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = lessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 11, 16, 16, 0)
+        )
+        assertNotNull(multiDayGap)
+        assertFalse(multiDayGap!!.isTomorrow)
+        assertEquals(3, multiDayGap.daysUntil)
+        assertEquals("02:19:20", multiDayGap.countdownText)
+        assertEquals("02:17:40", DateTimeUtils.formatCountdownDdHhMm(2 * 24 * 60 + 17 * 60 + 40))
+
+        // 5. Empty schedule returns null
         assertNull(
             WidgetScheduleStore.resolveNextOrCurrentLesson(
                 lessons = emptyList(),
@@ -167,7 +203,7 @@ class WidgetAndTypeTest {
         assertEquals("Лаб.", tomorrow[0].resolvedType().shortRu)
         assertEquals("3 • ауд. 6а (УДЦ)", WidgetScheduleStore.formatLocationForWidget(tomorrow[0]))
         assertEquals("Математика", tomorrow[1].title)
-        assertEquals("Л", tomorrow[1].resolvedType().shortRu)
+        assertEquals("ЛЕК", tomorrow[1].resolvedType().shortRu)
         assertEquals("2 • ауд. 26", WidgetScheduleStore.formatLocationForWidget(tomorrow[1]))
     }
 
@@ -287,6 +323,34 @@ class WidgetAndTypeTest {
         assertNotNull(nextForSub1)
         assertEquals("Физика, п/г 1", nextForSub1!!.lesson.title)
 
+        // Large widget day list must completely hide other-subgroup lessons
+        val dayForSub2 = WidgetScheduleStore.lessonsForDayOffset(
+            lessons = lessons,
+            parityOffset = 0,
+            dayOffset = 0,
+            selectedSubgroup = "2",
+            nowMillis = morning
+        )
+        assertEquals(2, dayForSub2.size)
+        assertFalse(dayForSub2.any { it.title.contains("Физика") })
+        assertTrue(dayForSub2.any { it.title.contains("Информатика") })
+        assertTrue(dayForSub2.any { it.title.contains("Математика") })
+
+        val dayForSub1 = WidgetScheduleStore.lessonsForDayOffset(
+            lessons = lessons,
+            parityOffset = 0,
+            dayOffset = 0,
+            selectedSubgroup = "1",
+            nowMillis = morning
+        )
+        assertEquals(2, dayForSub1.size)
+        assertTrue(dayForSub1.any { it.title.contains("Физика") })
+        assertFalse(dayForSub1.any { it.title.contains("Информатика") })
+
+        // Additional Russian subgroup notations
+        assertEquals(1, ScheduleLesson(title = "Химия, пг 1").extractSubgroupNumber())
+        assertEquals(2, ScheduleLesson(title = "Иностранный язык (2-я подгруппа)").extractSubgroupNumber())
+
         // Compact 2x1 vs expanded 4x1 / 2x2 checks
         assertTrue(com.example.widget.MinimalScheduleWidgetProvider.isCompactSize(widthDp = 160, heightDp = 80))
         assertFalse(com.example.widget.MinimalScheduleWidgetProvider.isCompactSize(widthDp = 320, heightDp = 80))
@@ -379,5 +443,223 @@ class WidgetAndTypeTest {
         assertTrue(nextWeekJs.contains("23 ноябр"))
         assertTrue(nextWeekJs.contains("2026-11-23"))
         assertTrue(nextWeekJs.contains("след"))
+    }
+
+    @Test
+    fun materialYouWidgetColorsAndBadgesResolveCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val colorIds = listOf(
+            R.color.widget_card_bg,
+            R.color.widget_card_border,
+            R.color.widget_row_bg,
+            R.color.widget_row_active_bg,
+            R.color.widget_pill_active_bg,
+            R.color.widget_on_pill_active,
+            R.color.widget_capsule_tomorrow_bg,
+            R.color.widget_on_capsule_tomorrow,
+            R.color.widget_countdown_next_bg,
+            R.color.widget_on_countdown_next,
+            R.color.widget_countdown_live_bg,
+            R.color.widget_on_countdown_live,
+            R.color.widget_text_primary,
+            R.color.widget_text_accent,
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.LECTURE),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.PRACTICE),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.LAB),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.OTHER),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.LECTURE, com.example.data.model.WidgetThemeStyle.LIQUID_GLASS),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.PRACTICE, com.example.data.model.WidgetThemeStyle.LIQUID_GLASS),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.LAB, com.example.data.model.WidgetThemeStyle.LIQUID_GLASS),
+            WidgetScheduleStore.badgeTextColorResFor(LessonType.OTHER, com.example.data.model.WidgetThemeStyle.LIQUID_GLASS)
+        )
+        colorIds.forEach { resId ->
+            val resolved = androidx.core.content.ContextCompat.getColor(context, resId)
+            assertTrue("Expected opaque color for $resId", (resolved ushr 24) == 0xFF)
+        }
+        assertEquals("Настройки", context.getString(R.string.nav_profile))
+    }
+
+    @Test
+    fun customLessonTypeAndLiquidGlassStylePersistAndRenderCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val zachet = ScheduleLesson(
+            id = "z1",
+            title = "Философия",
+            lessonType = LessonType.EXAM.name,
+            customLessonType = "Зачёт",
+            dayOfWeek = 2L,
+            specificDate = "2026-11-24",
+            startTime = "09:40",
+            endTime = "11:10",
+            room = "1-202"
+        )
+        assertEquals("Зачёт", zachet.resolvedTypeLabel())
+        assertEquals("Зачёт", zachet.resolvedTypeShortRu())
+
+        val fallback = ScheduleLesson(
+            title = "Алгебра",
+            lessonType = LessonType.LECTURE.name,
+            customLessonType = "   "
+        )
+        assertEquals("Лекция", fallback.resolvedTypeLabel())
+        assertEquals("ЛЕК", fallback.resolvedTypeShortRu())
+
+        WidgetScheduleStore.saveCache(
+            context = context,
+            lessons = listOf(zachet),
+            groupName = "С261-02",
+            parityOffset = 0
+        )
+        val reloaded = WidgetScheduleStore.loadCache(context)
+        assertEquals("Зачёт", reloaded.lessons.first().customLessonType)
+        assertEquals("Зачёт", reloaded.lessons.first().resolvedTypeShortRu())
+
+        assertEquals(com.example.data.model.WidgetThemeStyle.MATERIAL_YOU, WidgetScheduleStore.getWidgetStyle(context))
+        WidgetScheduleStore.setWidgetStyle(context, com.example.data.model.WidgetThemeStyle.LIQUID_GLASS)
+        assertEquals(com.example.data.model.WidgetThemeStyle.LIQUID_GLASS, WidgetScheduleStore.getWidgetStyle(context))
+        WidgetScheduleStore.setWidgetStyle(context, com.example.data.model.WidgetThemeStyle.MATERIAL_YOU)
+
+        val backdrop = com.example.widget.WidgetGlassRenderer.createBackdropBitmap(widthDp = 320, heightDp = 120)
+        assertTrue(backdrop.width in 210..460)
+        assertTrue(backdrop.height in 108..420)
+        // Verify pure achromatic colorless glass (R == G == B, zero blue tint) and translucent center
+        val centerPixel = backdrop.getPixel(backdrop.width / 2, backdrop.height / 2)
+        val centerA = android.graphics.Color.alpha(centerPixel)
+        val centerR = android.graphics.Color.red(centerPixel)
+        val centerG = android.graphics.Color.green(centerPixel)
+        val centerB = android.graphics.Color.blue(centerPixel)
+        assertTrue("Center should be semi-transparent so wallpaper shines through", centerA in 80..170)
+        assertEquals(centerR, centerG)
+        assertEquals(centerG, centerB)
+        backdrop.recycle()
+    }
+
+    @Test
+    fun maxWebAutoOpenScriptGuardsAgainstSearchAndInfoLoop() {
+        val js = com.example.data.sync.MaxBackgroundWebSyncService.MAX_WEB_AUTO_OPEN_WIDGET_JS
+        // Must match "Посмотреть в приложении" (stem "приложени", not just "приложение")
+        assertTrue(js.contains("посмотреть\\s+в\\s+приложени"))
+        assertTrue(js.contains("/приложени/i"))
+        // Must explicitly exclude Search / Profile / Info / Главное меню toolbar buttons
+        assertTrue(js.contains("forbiddenBtnRegex"))
+        assertTrue(js.contains("главное\\s+меню"))
+        // Must detect being inside bot chat and never fall through to chat header click
+        assertTrue(js.contains("isInsideBotChat"))
+        assertTrue(js.contains("WAITING_IN_BOT_CHAT"))
+        // Must recover if Bot Info screen or in-chat search is accidentally open
+        assertTrue(js.contains("EXITED_BOT_INFO"))
+        assertTrue(js.contains("CLOSED_SEARCH"))
+        // Must notify both background/connect bridge and MAX tab bridge
+        assertTrue(js.contains("VuzMaxBridge"))
+        assertTrue(js.contains("VuzMaxTabBridge"))
+        // Must fall back to searching vuz_schedule_bot if chat scrolled out of view and match search result rows
+        assertTrue(js.contains("SEARCHED_BOT_IN_CHATS"))
+        assertTrue(js.contains("cr.top < 28"))
+        assertTrue(js.contains("TouchEvent"))
+    }
+
+    @Test
+    fun timelineWidgetAdaptiveMetricsMarqueeAndCountdownTransitionWorkCleanly() {
+        // 1. Adaptive font scaling shrinks smoothly as lesson count grows so zero space is wasted
+        val roomyTwoLessons = com.example.widget.LargeScheduleWidgetProvider.computeRowMetrics(
+            widthDp = 310,
+            heightDp = 300,
+            visibleCount = 2
+        )
+        val denseFiveLessons = com.example.widget.LargeScheduleWidgetProvider.computeRowMetrics(
+            widthDp = 310,
+            heightDp = 300,
+            visibleCount = 5
+        )
+        assertTrue(roomyTwoLessons.titleSp > denseFiveLessons.titleSp)
+        assertTrue(roomyTwoLessons.allowTwoLineTitle)
+        assertFalse(roomyTwoLessons.shouldUseMarquee("Элективные курсы по физкультуре"))
+        assertFalse(denseFiveLessons.allowTwoLineTitle)
+        assertTrue(denseFiveLessons.shouldUseMarquee("Элективные курсы по физкультуре"))
+
+        // Even with 2 roomy lessons, an extra-long discipline name activates TV-ticker marquee
+        assertTrue(
+            roomyTwoLessons.shouldUseMarquee(
+                "Очень длинное название учебной дисциплины по теоретической и прикладной механике конструкций"
+            )
+        )
+
+        // 2. Inline countdown pill transitions automatically from Lesson 0 -> Lesson 1 -> Tomorrow Lesson 0
+        val lesson0 = ScheduleLesson(
+            id = "l0",
+            title = "Элективные курсы по физкультуре",
+            lessonType = LessonType.PRACTICE.name,
+            dayOfWeek = 5L,
+            specificDate = "2026-12-11",
+            startTime = "13:50",
+            endTime = "15:20",
+            room = ""
+        )
+        val lesson1 = ScheduleLesson(
+            id = "l1",
+            title = "Теоретическая механика",
+            lessonType = LessonType.PRACTICE.name,
+            dayOfWeek = 5L,
+            specificDate = "2026-12-11",
+            startTime = "15:30",
+            endTime = "17:00",
+            room = "3-3 (УДЦ)"
+        )
+        val tomorrow0 = ScheduleLesson(
+            id = "t0",
+            title = "Физика",
+            lessonType = LessonType.LAB.name,
+            dayOfWeek = 6L,
+            specificDate = "2026-12-12",
+            startTime = "09:40",
+            endTime = "11:10",
+            room = "3-6а"
+        )
+        val allLessons = listOf(lesson0, lesson1, tomorrow0)
+
+        // Full lesson type names used in widgets
+        assertEquals("Практика", lesson0.resolvedTypeLabel())
+        assertEquals("Лабораторная", tomorrow0.resolvedTypeLabel())
+
+        // 13:30 (20 min before lesson0) -> attaches to lesson0 ONLY
+        val beforeFirst = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = allLessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 12, 11, 13, 30)
+        )
+        assertTrue(WidgetScheduleStore.matchesCountdownTarget(lesson0, beforeFirst, dayOffset = 0))
+        assertFalse(WidgetScheduleStore.matchesCountdownTarget(lesson1, beforeFirst, dayOffset = 0))
+        assertFalse(WidgetScheduleStore.matchesCountdownTarget(tomorrow0, beforeFirst, dayOffset = 1))
+
+        // 14:30 (during lesson0) -> stays on lesson0 with live remaining countdown
+        val duringFirst = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = allLessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 12, 11, 14, 30)
+        )
+        assertTrue(duringFirst!!.isOngoing)
+        assertTrue(WidgetScheduleStore.matchesCountdownTarget(lesson0, duringFirst, dayOffset = 0))
+        assertFalse(WidgetScheduleStore.matchesCountdownTarget(lesson1, duringFirst, dayOffset = 0))
+
+        // 15:25 (break between lesson0 and lesson1) -> moves to lesson1 with "Перерыв 00:05"
+        val duringBreak = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = allLessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 12, 11, 15, 25)
+        )
+        assertTrue(duringBreak!!.isBreak)
+        assertEquals("Перерыв 00:05", duringBreak.countdownText)
+        assertFalse(WidgetScheduleStore.matchesCountdownTarget(lesson0, duringBreak, dayOffset = 0))
+        assertTrue(WidgetScheduleStore.matchesCountdownTarget(lesson1, duringBreak, dayOffset = 0))
+
+        // 17:30 (after today's classes) -> moves to tomorrow0 when viewing Tomorrow tab
+        val afterToday = WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = allLessons,
+            parityOffset = 0,
+            nowMillis = millisAt(2026, 12, 11, 17, 30)
+        )
+        assertTrue(afterToday!!.isTomorrow)
+        assertFalse(WidgetScheduleStore.matchesCountdownTarget(lesson1, afterToday, dayOffset = 0))
+        assertTrue(WidgetScheduleStore.matchesCountdownTarget(tomorrow0, afterToday, dayOffset = 1))
     }
 }

@@ -1,8 +1,15 @@
 package com.example.ui.schedule
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,12 +46,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -214,8 +225,16 @@ internal fun LiveStatusBanner(
                     }
                 }
 
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progress,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessLow
+                    ),
+                    label = "live_lesson_progress"
+                )
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -329,29 +348,54 @@ internal fun TimelineLessonRow(
     isPast: Boolean,
     isOtherSubgroup: Boolean,
     pendingDeadlinesCount: Int,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val type = lesson.resolvedType()
     val accent = if (isOtherSubgroup) MaterialTheme.colorScheme.outline else lessonAccentColor(type)
-    val rowAlpha = when {
+    val targetAlpha = when {
         isOtherSubgroup -> 0.46f
         isPast -> 0.60f
         else -> 1f
     }
+    val rowAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 220),
+        label = "lesson_row_alpha"
+    )
     val lessonSubgroup = lesson.extractSubgroupNumber()
-    val cardColor = when {
-        isOtherSubgroup -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-        else -> MaterialTheme.colorScheme.surface
-    }
-    val borderColor = when {
-        isOtherSubgroup -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        isCurrent -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-    }
+    val cardColor by animateColorAsState(
+        targetValue = when {
+            isOtherSubgroup -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+            isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "lesson_card_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isOtherSubgroup -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            isCurrent -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "lesson_card_border"
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.978f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "lesson_card_press_scale"
+    )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(rowAlpha)
             .testTag(
@@ -398,9 +442,9 @@ internal fun TimelineLessonRow(
 
         Spacer(Modifier.width(10.dp))
 
-        // Main Lesson Card
+        // Main Lesson Card with spring press feedback
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = cardColor,
             border = BorderStroke(
                 width = if (isCurrent && !isOtherSubgroup) 1.5.dp else 1.dp,
@@ -408,8 +452,16 @@ internal fun TimelineLessonRow(
             ),
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onClick)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = onClick
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -447,9 +499,11 @@ internal fun TimelineLessonRow(
                                 color = accent.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = type.shortRu,
+                                    text = lesson.resolvedTypeShortRu(),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
@@ -573,6 +627,7 @@ internal fun TimelineLessonRow(
 internal fun EmptyDayView(
     hasAnyLessonsOverall: Boolean,
     dayTitle: String,
+    isSharedReadOnly: Boolean = false,
     onAddLesson: () -> Unit,
     onOpenMaxBot: () -> Unit
 ) {
@@ -616,42 +671,49 @@ internal fun EmptyDayView(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = if (hasAnyLessonsOverall) {
-                        "$dayTitle — занятий нет. Можно отдохнуть или добавить пару вручную."
-                    } else {
-                        "Подключите MAX (@vuz_schedule_bot), чтобы загрузить расписание автоматически, или добавьте пары вручную."
+                    text = when {
+                        isSharedReadOnly && hasAnyLessonsOverall ->
+                            "$dayTitle — в этот день занятий нет."
+                        isSharedReadOnly ->
+                            "Вы подключены к серверному расписанию. Пары появятся автоматически, как только владелец их обновит."
+                        hasAnyLessonsOverall ->
+                            "$dayTitle — занятий нет. Можно отдохнуть или добавить пару вручную."
+                        else ->
+                            "Подключите MAX (@vuz_schedule_bot), чтобы загрузить расписание автоматически, или добавьте пары вручную."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(Modifier.height(4.dp))
+                if (!isSharedReadOnly) {
+                    Spacer(Modifier.height(4.dp))
 
-                Button(
-                    onClick = onOpenMaxBot,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("empty_open_max_bot_button")
-                ) {
-                    Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Загрузить из MAX")
-                }
+                    Button(
+                        onClick = onOpenMaxBot,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("empty_open_max_bot_button")
+                    ) {
+                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Загрузить из MAX")
+                    }
 
-                OutlinedButton(
-                    onClick = onAddLesson,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("empty_add_lesson_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Добавить пару вручную")
+                    OutlinedButton(
+                        onClick = onAddLesson,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("empty_add_lesson_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Добавить пару вручную")
+                    }
                 }
             }
         }
@@ -662,6 +724,7 @@ internal fun EmptyDayView(
 internal fun LessonDetailSheetContent(
     lesson: ScheduleLesson,
     isOtherSubgroup: Boolean,
+    isSharedReadOnly: Boolean = false,
     relatedDeadlines: List<StudentDeadline>,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -686,7 +749,7 @@ internal fun LessonDetailSheetContent(
                 color = accent.copy(alpha = 0.14f)
             ) {
                 Text(
-                    text = type.labelRu,
+                    text = lesson.resolvedTypeLabel(),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -777,31 +840,39 @@ internal fun LessonDetailSheetContent(
 
         Spacer(Modifier.height(4.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .testTag("delete_lesson_button")
+        if (isSharedReadOnly) {
+            Text(
+                text = "Получено с сервера по ключу доступа (только просмотр)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Удалить")
-            }
-            Button(
-                onClick = onEdit,
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .testTag("edit_lesson_button")
-            ) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Изменить")
+                OutlinedButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("delete_lesson_button")
+                ) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Удалить")
+                }
+                Button(
+                    onClick = onEdit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("edit_lesson_button")
+                ) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Изменить")
+                }
             }
         }
     }

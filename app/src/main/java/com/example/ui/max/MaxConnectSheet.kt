@@ -153,15 +153,17 @@ private const val MINI_APP_BRIDGE_JS = """
 
   var host = (location && location.hostname ? location.hostname : '').toLowerCase();
   var isMaxHost = host === 'max.ru' || host.endsWith('.max.ru') || host.endsWith('.oneme.ru');
-  var ignoredHosts = ['web.max.ru', 'max.ru', 'mc.yandex.ru', 'yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
+  var exactIgnored = ['web.max.ru', 'max.ru', 'www.max.ru', 'id.max.ru', 'auth.max.ru', 'api.max.ru'];
+  var suffixIgnored = ['yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
 
   function isMiniAppUrl(url) {
     if (!url || typeof url !== 'string' || !url.startsWith('https://')) return false;
     try {
       var u = new URL(url);
       var h = u.hostname.toLowerCase();
-      for (var i = 0; i < ignoredHosts.length; i++) {
-        if (h === ignoredHosts[i] || h.endsWith('.' + ignoredHosts[i])) return false;
+      if (exactIgnored.indexOf(h) !== -1) return false;
+      for (var i = 0; i < suffixIgnored.length; i++) {
+        if (h === suffixIgnored[i] || h.endsWith('.' + suffixIgnored[i])) return false;
       }
       return true;
     } catch (e) { return false; }
@@ -512,8 +514,8 @@ fun MaxConnectFullScreenDialog(
         if (!isInsideMiniApp) {
             autoWeekStage = 0
             // Poll gently on web.max.ru to auto-open bot chat -> launch Mini App
-            repeat(15) {
-                delay(1_600L)
+            repeat(45) {
+                delay(1_400L)
                 val wv = webViewRef ?: return@LaunchedEffect
                 if (loadErrorTitle != null) return@repeat
                 wv.evaluateJavascript(MaxBackgroundWebSyncService.MAX_WEB_AUTO_OPEN_WIDGET_JS) { raw ->
@@ -522,8 +524,14 @@ fun MaxConnectFullScreenDialog(
                     }.getOrDefault("")
                     when (status) {
                         "CLICKED_BOT_CHAT" -> autoBotStatusText = "Открываю чат @vuz_schedule_bot..."
-                        "CLICKED_LAUNCH_BUTTON" -> autoBotStatusText = "Запускаю мини-приложение расписания..."
+                        "SEARCHED_BOT_IN_CHATS" -> autoBotStatusText = "Ищу @vuz_schedule_bot в списке чатов..."
+                        "CLICKED_LAUNCH_BUTTON", "WAITING_MINIAPP_LAUNCH" -> autoBotStatusText = "Открываю мини-приложение расписания..."
+                        "CLICKED_CONFIRM_DIALOG" -> autoBotStatusText = "Подтверждаю запуск мини-приложения..."
+                        "EXITED_BOT_INFO" -> autoBotStatusText = "Возвращаюсь в чат @vuz_schedule_bot..."
+                        "CLOSED_SEARCH" -> autoBotStatusText = "Закрываю поиск в чате..."
+                        "WAITING_IN_BOT_CHAT" -> autoBotStatusText = "Чат бота открыт, ищу кнопку приложения..."
                         "IFRAME_FOUND" -> autoBotStatusText = "Виджет запущен, перехожу в расписание..."
+                        "LOGIN_REQUIRED" -> autoBotStatusText = "Войдите в MAX — дальше всё откроется автоматически"
                     }
                 }
             }
@@ -1189,6 +1197,18 @@ fun MaxConnectFullScreenDialog(
                                                         ): Boolean {
                                                             val popupUrl = request?.url?.toString().orEmpty()
                                                             if (popupUrl.startsWith("https://") || popupUrl.startsWith("http://")) {
+                                                                if (popupUrl.startsWith("https://") &&
+                                                                    !popupUrl.contains("web.max.ru", ignoreCase = true) &&
+                                                                    !popupUrl.contains("://max.ru", ignoreCase = true)
+                                                                ) {
+                                                                    detectedMiniAppUrl = popupUrl
+                                                                    val saved = htmlService.saveSessionFromWebView(
+                                                                        context = context,
+                                                                        widgetUrl = popupUrl,
+                                                                        userAgent = if (useDesktopMode) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
+                                                                    )
+                                                                    hasSavedSession = saved.hasUsableSession()
+                                                                }
                                                                 view?.loadUrl(popupUrl, CLEAN_WEB_HEADERS)
                                                             }
                                                             popupView?.destroy()

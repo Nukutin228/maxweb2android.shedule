@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
@@ -10,14 +11,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.example.util.DateTimeUtils
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,9 +72,11 @@ class MaxBackgroundWebSyncService(
 
         onProgress("Подключение к MAX…")
 
-        // Fast OkHttp path only if it already returns BOTH current week and next week
-        if (session.hasUsableSession() && isFreshWidgetSession(session)) {
-            onProgress("Проверка кэша расписания MAX…")
+        // Fast OkHttp path if we have an API endpoint or fresh widget URL
+        val canTryFastOkHttp = session.hasUsableSession() &&
+            (session.apiEndpointUrl.startsWith("https://") || isFreshWidgetSession(session))
+        if (canTryFastOkHttp) {
+            onProgress("Быстрая загрузка расписания MAX…")
             val fastResult = htmlScheduleService.fetchScheduleUsingSession(
                 session = session,
                 defaultDayOfWeek = defaultDayOfWeek,
@@ -78,12 +84,13 @@ class MaxBackgroundWebSyncService(
             )
             val parsed = fastResult.getOrNull()
             if (parsed != null && hasBothCurrentAndNextWeek(parsed)) {
+                htmlScheduleService.markSuccessfulSync(appContext)
                 onProgress("Сохранение расписания…")
                 return fastResult
             }
         }
 
-        return runHiddenWebViewExtraction(
+        val webResult = runHiddenWebViewExtraction(
             context = appContext,
             session = session,
             parityOffset = parityOffset,
@@ -91,6 +98,10 @@ class MaxBackgroundWebSyncService(
             timeoutMillis = timeoutMillis,
             onProgress = onProgress
         )
+        if (webResult.isSuccess) {
+            htmlScheduleService.markSuccessfulSync(appContext)
+        }
+        return webResult
     }
 
     private fun isFreshWidgetSession(session: MaxWebSession): Boolean {
@@ -132,7 +143,9 @@ class MaxBackgroundWebSyncService(
         val resultDeferred = CompletableDeferred<Result<ScheduleImportEngine.MaxParseResult>>()
         val finished = AtomicBoolean(false)
         val mainHandler = Handler(Looper.getMainLooper())
-        var navigatedToWidget = false
+        var lastNavigatedWidgetUrl = ""
+        var widgetLoadInFlight = false
+        var widgetEnteredAt = 0L
 
         val nowMillis = System.currentTimeMillis()
         val currentWeekStart = DateTimeUtils.startOfWeekMillis(nowMillis)
@@ -141,8 +154,12 @@ class MaxBackgroundWebSyncService(
         val currentWeekNavJs = buildAutoOpenWeekJs(targetWeekOffset = 0, referenceMillis = nowMillis)
         val nextWeekNavJs = buildAutoOpenWeekJs(targetWeekOffset = 1, referenceMillis = nowMillis)
 
-        // Always start from web.max.ru if the cached widget URL is stale (> 5 min) so MAX issues a fresh token!
+        // Always start from web.max.ru if the cached widget URL is stale (> 2 min) so MAX issues a fresh token!
         var currentPageUrl = if (isFreshWidgetSession(session)) session.widgetUrl else MAX_WEB_URL
+        if (!isMaxShellUrl(currentPageUrl)) {
+            widgetLoadInFlight = true
+            widgetEnteredAt = nowMillis
+        }
         var fellBackToMaxShell = currentPageUrl == MAX_WEB_URL
         var lastErrorMsg: String? = null
         onProgress(
@@ -205,23 +222,23 @@ class MaxBackgroundWebSyncService(
             val now = System.currentTimeMillis()
             if (phase == 0) {
                 val currentSettled = currentWeekReady ||
-                    (clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 2_200L)
+                    (clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 750L)
                 if (currentWeekDates.size >= 2 && nextWeekDates.size >= 2) {
                     // Both weeks already received (e.g. from full JSON API response)
                     completeIfOpen(Result.success(mergedNow))
                     return
                 }
                 if ((currentWeekDates.size >= 2 && (currentSettled || clickedCurrentWeekAt > 0L)) ||
-                    (clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 5_500L)
+                    (clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 3_200L)
                 ) {
                     switchToNextWeekPhase()
                 }
             } else {
                 val nextSettled = nextWeekReady ||
-                    (clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 2_000L)
+                    (clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 750L)
                 if (nextWeekDates.size >= 2 && (nextSettled || clickedNextWeekAt > 0L)) {
                     completeIfOpen(Result.success(mergedNow))
-                } else if (clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 6_500L) {
+                } else if (clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 3_800L) {
                     completeIfOpen(Result.success(mergedNow))
                 }
             }
@@ -252,28 +269,32 @@ class MaxBackgroundWebSyncService(
 
         val pollingJob = launch(Dispatchers.Main) {
             val startAt = System.currentTimeMillis()
-            while (!finished.get() && (System.currentTimeMillis() - startAt) < timeoutMillis - 1_500L) {
-                delay(1_100L)
+            delay(150L)
+            while (!finished.get() && (System.currentTimeMillis() - startAt) < timeoutMillis - 1_000L) {
                 if (finished.get()) break
 
                 val now = System.currentTimeMillis()
                 val elapsed = now - startAt
 
-                // If direct widget URL produced nothing after 8 seconds (expired token), fall back to web.max.ru!
-                if (!fellBackToMaxShell && !isMaxShellUrl(currentPageUrl) && totalMergedLessons == 0 && elapsed > 8_000L) {
+                // If direct cached widget URL produced nothing after 3.5 seconds (expired token), fall back to web.max.ru!
+                if (!fellBackToMaxShell && !isMaxShellUrl(currentPageUrl) && totalMergedLessons == 0 && elapsed > 3_500L) {
                     fellBackToMaxShell = true
-                    navigatedToWidget = false
+                    lastNavigatedWidgetUrl = ""
+                    widgetLoadInFlight = false
+                    widgetEnteredAt = 0L
                     currentPageUrl = MAX_WEB_URL
+                    onProgress("Обновление сессии через MAX Web…")
                     webView.loadUrl(MAX_WEB_URL, CLEAN_WEB_HEADERS)
+                    delay(450L)
                     continue
                 }
 
                 // Gracefully advance or complete if a week happens to be empty (e.g. vacation / weekend)
-                if (phase == 0 && clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 5_800L) {
+                if (phase == 0 && clickedCurrentWeekAt > 0L && (now - clickedCurrentWeekAt) >= 3_400L) {
                     switchToNextWeekPhase()
                 } else if (phase == 1) {
-                    val timedOutAfterClick = clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 6_500L
-                    val timedOutPhase1 = phase1StartedAt > 0L && (now - phase1StartedAt) >= 12_500L
+                    val timedOutAfterClick = clickedNextWeekAt > 0L && (now - clickedNextWeekAt) >= 3_800L
+                    val timedOutPhase1 = phase1StartedAt > 0L && (now - phase1StartedAt) >= 7_500L
                     if ((timedOutAfterClick || timedOutPhase1) && totalMergedLessons > 0) {
                         completeIfOpen(Result.success(buildMergedResult()))
                         break
@@ -281,78 +302,115 @@ class MaxBackgroundWebSyncService(
                 }
 
                 if (isMaxShellUrl(currentPageUrl)) {
-                    onProgress("Поиск бота расписания в MAX…")
-                    webView.evaluateJavascript(MAX_WEB_AUTO_OPEN_WIDGET_JS, null)
-                } else {
-                    val activeNavJs = if (phase == 0) currentWeekNavJs else nextWeekNavJs
-                    // 1. Navigate Calendar -> "Текущая неделя" (phase 0) then "Следующая неделя" (phase 1)
-                    webView.evaluateJavascript(activeNavJs) { navRaw ->
+                    webView.evaluateJavascript(MAX_WEB_AUTO_OPEN_WIDGET_JS) { raw ->
                         if (finished.get()) return@evaluateJavascript
-                        val navObj = runCatching { JSONObject(decodeJsResultString(navRaw)) }.getOrNull()
-                        when (navObj?.optString("status")) {
-                            "CLICKED_CALENDAR", "OPENED_CALENDAR" -> {
-                                onProgress(
-                                    if (phase == 0) "Открытие календаря (текущая неделя)…"
-                                    else "Открытие календаря (следующая неделя)…"
-                                )
-                            }
-                            "CLICKED_CURRENT_WEEK", "CLICKED_TARGET_WEEK" -> {
-                                if (phase == 0) {
-                                    onProgress("Загрузка текущей недели…")
-                                    if (clickedCurrentWeekAt == 0L) clickedCurrentWeekAt = System.currentTimeMillis()
-                                } else {
-                                    onProgress("Загрузка следующей недели…")
-                                    if (clickedNextWeekAt == 0L) clickedNextWeekAt = System.currentTimeMillis()
-                                }
-                            }
-                            "WEEK_READY" -> {
-                                if (phase == 0) {
-                                    onProgress("Парсинг текущей недели…")
-                                    currentWeekReady = true
-                                    if (clickedCurrentWeekAt == 0L) {
-                                        clickedCurrentWeekAt = System.currentTimeMillis() - 2_600L
-                                    }
-                                } else {
-                                    onProgress("Парсинг следующей недели…")
-                                    nextWeekReady = true
-                                    if (clickedNextWeekAt == 0L) {
-                                        clickedNextWeekAt = System.currentTimeMillis() - 2_600L
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Extract full-week cards using Professor's Hat SVG DOM selector
-                        webView.evaluateJavascript(PROFESSOR_HAT_DOM_EXTRACTOR_JS) { raw ->
-                            if (finished.get()) return@evaluateJavascript
-                            val jsonStr = decodeJsResultString(raw)
-                            if (jsonStr.startsWith("{")) {
-                                val parsed = importEngine.parseProfessorHatCardsJson(
-                                    cardsJson = jsonStr,
-                                    defaultDayOfWeek = defaultDayOfWeek
-                                )
-                                considerCandidate(parsed, currentPageUrl)
-                            }
-                            if (finished.get()) return@evaluateJavascript
-
-                            // 3. Fallback: parse full hydrated outerHTML
-                            webView.evaluateJavascript(
-                                "(function(){ return document.documentElement ? document.documentElement.outerHTML : ''; })()"
-                            ) { htmlRaw ->
-                                if (finished.get()) return@evaluateJavascript
-                                val html = decodeJsResultString(htmlRaw)
-                                if (html.length > 200) {
-                                    val parsed = htmlScheduleService.parseScheduleHtml(
-                                        html = html,
-                                        defaultDayOfWeek = defaultDayOfWeek,
-                                        parityOffset = parityOffset
+                        val status = runCatching {
+                            JSONObject(decodeJsResultString(raw)).optString("status")
+                        }.getOrDefault("")
+                        when (status) {
+                            "CLICKED_BOT_CHAT" -> onProgress("Открытие чата @vuz_schedule_bot…")
+                            "SEARCHED_BOT_IN_CHATS" -> onProgress("Поиск @vuz_schedule_bot в чатах…")
+                            "WAITING_IN_BOT_CHAT" -> onProgress("Чат бота открыт, запуск виджета…")
+                            "CLICKED_LAUNCH_BUTTON", "WAITING_MINIAPP_LAUNCH" -> onProgress("Запуск мини-приложения расписания…")
+                            "CLICKED_CONFIRM_DIALOG" -> onProgress("Подтверждение запуска мини-приложения…")
+                            "EXITED_BOT_INFO" -> onProgress("Возврат в чат @vuz_schedule_bot…")
+                            "CLOSED_SEARCH" -> onProgress("Закрытие поиска в чате…")
+                            "IFRAME_FOUND" -> onProgress("Открытие мини-приложения расписания…")
+                            "LOGIN_REQUIRED" -> {
+                                completeIfOpen(
+                                    Result.failure(
+                                        IllegalStateException("Требуется вход в MAX. Нажмите «MAX» сверху и войдите в аккаунт.")
                                     )
-                                    considerCandidate(parsed, currentPageUrl)
+                                )
+                            }
+                            else -> onProgress("Поиск бота расписания в MAX…")
+                        }
+                    }
+                } else {
+                    val waitingTooLongForLoad = widgetLoadInFlight && widgetEnteredAt > 0L && (now - widgetEnteredAt) < 1_800L
+                    if (!waitingTooLongForLoad) {
+                        val activeNavJs = if (phase == 0) currentWeekNavJs else nextWeekNavJs
+                        // 1. Navigate Calendar -> "Текущая неделя" (phase 0) then "Следующая неделя" (phase 1)
+                        webView.evaluateJavascript(activeNavJs) { navRaw ->
+                            if (finished.get()) return@evaluateJavascript
+                            val navObj = runCatching { JSONObject(decodeJsResultString(navRaw)) }.getOrNull()
+                            when (navObj?.optString("status")) {
+                                "CLICKED_CALENDAR", "OPENED_CALENDAR" -> {
+                                    onProgress(
+                                        if (phase == 0) "Открытие календаря (текущая неделя)…"
+                                        else "Открытие календаря (следующая неделя)…"
+                                    )
+                                }
+                                "CLICKED_CURRENT_WEEK", "CLICKED_TARGET_WEEK" -> {
+                                    if (phase == 0) {
+                                        onProgress("Загрузка текущей недели…")
+                                        if (clickedCurrentWeekAt == 0L) clickedCurrentWeekAt = System.currentTimeMillis()
+                                    } else {
+                                        onProgress("Загрузка следующей недели…")
+                                        if (clickedNextWeekAt == 0L) clickedNextWeekAt = System.currentTimeMillis()
+                                    }
+                                }
+                                "WEEK_READY" -> {
+                                    if (phase == 0) {
+                                        onProgress("Парсинг текущей недели…")
+                                        currentWeekReady = true
+                                        if (clickedCurrentWeekAt == 0L) {
+                                            clickedCurrentWeekAt = System.currentTimeMillis() - 2_600L
+                                        }
+                                    } else {
+                                        onProgress("Парсинг следующей недели…")
+                                        nextWeekReady = true
+                                        if (clickedNextWeekAt == 0L) {
+                                            clickedNextWeekAt = System.currentTimeMillis() - 2_600L
+                                        }
+                                    }
+                                }
+                                "WAITING_MENU" -> onProgress("Открытие меню недель…")
+                                "WAITING_WEEK_RENDER" -> onProgress("Отрисовка расписания недели…")
+                                "CALENDAR_NOT_FOUND" -> {
+                                    if (totalMergedLessons == 0 && !widgetLoadInFlight) {
+                                        onProgress("Загрузка данных в виджете расписания…")
+                                    }
+                                }
+                            }
+
+                            // 2. Extract full-week cards using Professor's Hat SVG DOM selector
+                            webView.evaluateJavascript(PROFESSOR_HAT_DOM_EXTRACTOR_JS) { raw ->
+                                if (finished.get()) return@evaluateJavascript
+                                var foundSvgCards = false
+                                val jsonStr = decodeJsResultString(raw)
+                                if (jsonStr.startsWith("{")) {
+                                    val parsed = importEngine.parseProfessorHatCardsJson(
+                                        cardsJson = jsonStr,
+                                        defaultDayOfWeek = defaultDayOfWeek
+                                    )
+                                    if (parsed.lessons.isNotEmpty()) {
+                                        foundSvgCards = true
+                                        considerCandidate(parsed, currentPageUrl)
+                                    }
+                                }
+                                if (finished.get() || foundSvgCards) return@evaluateJavascript
+
+                                // 3. Fallback: parse full hydrated outerHTML only if SVG selector yielded nothing
+                                webView.evaluateJavascript(
+                                    "(function(){ return document.documentElement ? document.documentElement.outerHTML : ''; })()"
+                                ) { htmlRaw ->
+                                    if (finished.get()) return@evaluateJavascript
+                                    val html = decodeJsResultString(htmlRaw)
+                                    if (html.length > 200) {
+                                        val parsed = htmlScheduleService.parseScheduleHtml(
+                                            html = html,
+                                            defaultDayOfWeek = defaultDayOfWeek,
+                                            parityOffset = parityOffset
+                                        )
+                                        considerCandidate(parsed, currentPageUrl)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                delay(if (isMaxShellUrl(currentPageUrl)) 520L else 420L)
             }
             val merged = buildMergedResult()
             if (!finished.get() && merged.lessons.isNotEmpty()) {
@@ -374,12 +432,14 @@ class MaxBackgroundWebSyncService(
                 setSupportMultipleWindows(true)
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 mediaPlaybackRequiresUserGesture = false
+                loadsImagesAutomatically = true
+                blockNetworkImage = false
                 cacheMode = WebSettings.LOAD_DEFAULT
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 allowFileAccess = false
                 allowContentAccess = false
-                userAgentString = session.userAgent.ifBlank { MaxWebSession.DEFAULT_UA }
+                userAgentString = MaxWebSession.DEFAULT_UA
             }
 
             webView.webChromeClient = object : WebChromeClient() {
@@ -400,6 +460,17 @@ class MaxBackgroundWebSyncService(
                                 val popupUrl = request?.url?.toString().orEmpty()
                                 if (popupUrl.startsWith("https://") && !finished.get()) {
                                     currentPageUrl = popupUrl
+                                    if (!isMaxShellUrl(popupUrl)) {
+                                        lastNavigatedWidgetUrl = popupUrl
+                                        widgetLoadInFlight = true
+                                        widgetEnteredAt = System.currentTimeMillis()
+                                        onProgress("Открытие мини-приложения расписания…")
+                                        htmlScheduleService.saveSessionFromWebView(
+                                            context = context,
+                                            widgetUrl = popupUrl,
+                                            userAgent = MaxWebSession.DEFAULT_UA
+                                        )
+                                    }
                                     view?.loadUrl(popupUrl, CLEAN_WEB_HEADERS)
                                 }
                                 popupView?.destroy()
@@ -418,10 +489,12 @@ class MaxBackgroundWebSyncService(
                     @JavascriptInterface
                     fun onMiniAppFrameFound(url: String?) {
                         val widgetUrl = url?.trim().orEmpty()
-                        if (widgetUrl.startsWith("https://") && !navigatedToWidget && !finished.get()) {
-                            navigatedToWidget = true
+                        if (widgetUrl.startsWith("https://") && !isMaxShellUrl(widgetUrl) && !finished.get()) {
                             mainHandler.post {
-                                if (!finished.get()) {
+                                if (!finished.get() && isMaxShellUrl(currentPageUrl) && lastNavigatedWidgetUrl != widgetUrl) {
+                                    lastNavigatedWidgetUrl = widgetUrl
+                                    widgetLoadInFlight = true
+                                    widgetEnteredAt = System.currentTimeMillis()
                                     onProgress("Открытие мини-приложения расписания…")
                                     currentPageUrl = widgetUrl
                                     htmlScheduleService.saveSessionFromWebView(
@@ -511,23 +584,56 @@ class MaxBackgroundWebSyncService(
             )
 
             webView.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString().orEmpty()
+                    if (shouldSkipInBackgroundRequest(reqUrl)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            200,
+                            "OK",
+                            mapOf("Access-Control-Allow-Origin" to "*"),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString().orEmpty()
                     return !(target.startsWith("https://") || target.startsWith("http://"))
                 }
 
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (!url.isNullOrBlank()) {
+                        currentPageUrl = url
+                        if (!isMaxShellUrl(url)) {
+                            widgetLoadInFlight = true
+                            if (widgetEnteredAt == 0L) widgetEnteredAt = System.currentTimeMillis()
+                        }
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) currentPageUrl = url
+                    widgetLoadInFlight = false
                     view?.evaluateJavascript(BACKGROUND_BRIDGE_JS, null)
                     if (isMaxShellUrl(currentPageUrl)) {
                         view?.evaluateJavascript(MAX_WEB_AUTO_OPEN_WIDGET_JS, null)
                     } else {
+                        if (totalMergedLessons == 0) {
+                            onProgress("Загрузка виджета расписания…")
+                        }
                         mainHandler.postDelayed({
                             if (!finished.get()) {
                                 val navJs = if (phase == 0) currentWeekNavJs else nextWeekNavJs
                                 view?.evaluateJavascript(navJs, null)
+                                view?.evaluateJavascript(PROFESSOR_HAT_DOM_EXTRACTOR_JS, null)
                             }
-                        }, 600L)
+                        }, 550L)
                     }
                     runCatching { CookieManager.getInstance().flush() }
                 }
@@ -547,8 +653,30 @@ class MaxBackgroundWebSyncService(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
+                        widgetLoadInFlight = false
                         lastErrorMsg = "Фоновая загрузка прервана: ${error?.description ?: "нет соединения"}"
                     }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    val status = errorResponse?.statusCode ?: 0
+                    if (request?.isForMainFrame == true && status >= 400) {
+                        widgetLoadInFlight = false
+                        lastErrorMsg = "Виджет MAX вернул HTTP $status"
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    lastErrorMsg = "Фоновый WebView перезапустился при открытии виджета"
+                    completeIfOpen(Result.failure(IllegalStateException(lastErrorMsg)))
+                    return true
                 }
             }
 
@@ -576,12 +704,68 @@ class MaxBackgroundWebSyncService(
         }
     }
 
-    private fun isMaxShellUrl(url: String): Boolean =
-        url.contains("web.max.ru", ignoreCase = true) || url.contains("://max.ru", ignoreCase = true)
-
     companion object {
         const val MAX_WEB_URL = "https://web.max.ru"
-        private const val WIDGET_TOKEN_TTL_MS = 5 * 60_000L
+        private const val WIDGET_TOKEN_TTL_MS = 2 * 60_000L
+
+        internal fun isMaxShellUrl(url: String): Boolean {
+            if (url.isBlank()) return false
+            val host = runCatching { android.net.Uri.parse(url.trim()).host.orEmpty() }
+                .getOrDefault("")
+                .lowercase(Locale.US)
+            return host == "web.max.ru" ||
+                host == "max.ru" ||
+                host == "www.max.ru" ||
+                host == "id.max.ru" ||
+                host == "auth.max.ru"
+        }
+
+        private fun isTrackerHost(host: String): Boolean =
+            host.endsWith("mc.yandex.ru") ||
+                host.endsWith("mc.yandex.com") ||
+                host.endsWith("top-fwz1.mail.ru") ||
+                host.endsWith("googletagmanager.com") ||
+                host.endsWith("google-analytics.com") ||
+                host.endsWith("sentry.io")
+
+        internal fun shouldSkipInBackgroundRequest(url: String): Boolean {
+            if (url.isBlank()) return false
+            val lower = url.lowercase(Locale.US)
+            val host = runCatching { android.net.Uri.parse(lower).host.orEmpty() }.getOrDefault("")
+            if (isTrackerHost(host)) return true
+            val isMaxMediaHost = host.endsWith("max.ru") ||
+                host.endsWith("oneme.ru") ||
+                host.endsWith("userapi.com") ||
+                host.endsWith("vk.com")
+            if (!isMaxMediaHost && !lower.startsWith("data:image/")) return false
+            return shouldSkipHeavyBackgroundAsset(url)
+        }
+
+        internal fun shouldSkipHeavyBackgroundAsset(url: String): Boolean {
+            if (url.isBlank()) return false
+            val lower = url.lowercase(Locale.US)
+            if (lower.startsWith("data:image/")) return true
+            val host = runCatching { android.net.Uri.parse(lower).host.orEmpty() }.getOrDefault("")
+            if (isTrackerHost(host)) {
+                return true
+            }
+            val cleanPath = lower.substringBefore('?').substringBefore('#')
+            return cleanPath.endsWith(".png") ||
+                cleanPath.endsWith(".jpg") ||
+                cleanPath.endsWith(".jpeg") ||
+                cleanPath.endsWith(".webp") ||
+                cleanPath.endsWith(".gif") ||
+                cleanPath.endsWith(".ico") ||
+                cleanPath.endsWith(".woff") ||
+                cleanPath.endsWith(".woff2") ||
+                cleanPath.endsWith(".ttf") ||
+                cleanPath.endsWith(".otf") ||
+                cleanPath.endsWith(".mp4") ||
+                cleanPath.endsWith(".webm") ||
+                cleanPath.endsWith(".mp3") ||
+                cleanPath.endsWith(".ogg") ||
+                cleanPath.endsWith(".wav")
+        }
 
         @Volatile
         private var hostContainerRef: WeakReference<ViewGroup>? = null
@@ -600,7 +784,14 @@ class MaxBackgroundWebSyncService(
         )
 
         /**
-         * Automates opening the @vuz_schedule_bot ("Расписание занятий") Mini App inside web.max.ru.
+         * State-aware automation for opening the @vuz_schedule_bot ("Расписание занятий") Mini App
+         * inside web.max.ru on both mobile single-column and desktop split-pane viewports:
+         * - Detects mounted Mini App iframes immediately (notifying both VuzMaxBridge & VuzMaxTabBridge).
+         * - Recognizes "Посмотреть в приложении" (all grammatical forms of "приложени*") and picks the
+         *   latest (bottom-most) launch button inside the chat.
+         * - Strictly ignores top header toolbar buttons (Search/More/Back/Chat title) so it never opens
+         *   in-chat search or the Bot "Инфо" screen, and automatically recovers if those are already open.
+         * - Falls back to searching @vuz_schedule_bot in the chat list if the bot chat scrolled out of view.
          */
         const val MAX_WEB_AUTO_OPEN_WIDGET_JS = """
 (function() {
@@ -611,104 +802,408 @@ class MaxBackgroundWebSyncService(
       if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
       var r = el.getBoundingClientRect();
       if (window.innerWidth > 0 && (r.width < 4 || r.height < 4)) return false;
+      if (window.innerHeight > 0 && (r.bottom <= 0 || r.top >= window.innerHeight)) return false;
       return true;
     }
 
-    function dispatchRealClick(el) {
+    function dispatchRealClick(el, preferLeftPoint) {
       if (!el) return;
       try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) {}
       var r = el.getBoundingClientRect();
-      var cx = r.left + r.width / 2;
+      var cx = preferLeftPoint ? Math.min(r.left + Math.max(24, r.width * 0.28), r.right - 8) : (r.left + r.width / 2);
       var cy = r.top + r.height / 2;
+      if (vw > 0) cx = Math.max(4, Math.min(vw - 4, cx));
+      if (vh > 0) cy = Math.max(4, Math.min(vh - 4, cy));
       var hit = (cx > 0 && cy > 0 && document.elementFromPoint) ? (document.elementFromPoint(cx, cy) || el) : el;
-      var targets = (hit !== el) ? [hit, el] : [el];
-      var evOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy };
-      for (var t = 0; t < targets.length; t++) {
-        var trg = targets[t];
-        try { trg.dispatchEvent(new PointerEvent('pointerdown', evOpts)); } catch (e) {}
-        try { trg.dispatchEvent(new MouseEvent('mousedown', evOpts)); } catch (e) {}
-        try { trg.dispatchEvent(new PointerEvent('pointerup', evOpts)); } catch (e) {}
-        try { trg.dispatchEvent(new MouseEvent('mouseup', evOpts)); } catch (e) {}
-        try { trg.click(); } catch (e) {}
+      var hitTarget = (hit && hit.closest ? hit.closest('button, a, [role="button"], [role="listitem"], [role="option"], [role="row"], li') : null);
+      var elTarget = (el.closest ? el.closest('button, a, [role="button"], [role="listitem"], [role="option"], [role="row"], li') : null);
+      var target = (hitTarget && hitTarget.getBoundingClientRect && hitTarget.getBoundingClientRect().height <= 190 ? hitTarget : null)
+        || (elTarget && elTarget.getBoundingClientRect && elTarget.getBoundingClientRect().height <= 190 ? elTarget : null)
+        || el;
+      var evOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
+      try {
+        if (typeof Touch === 'function' && typeof TouchEvent === 'function') {
+          var tObj = new Touch({ identifier: Date.now() % 10000, target: target, clientX: cx, clientY: cy, pageX: cx, pageY: cy });
+          target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [tObj], targetTouches: [tObj], changedTouches: [tObj] }));
+          target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [tObj] }));
+        }
+      } catch (e) {}
+      try { target.dispatchEvent(new PointerEvent('pointerdown', evOpts)); } catch (e) {}
+      try { target.dispatchEvent(new MouseEvent('mousedown', evOpts)); } catch (e) {}
+      try { target.dispatchEvent(new PointerEvent('pointerup', evOpts)); } catch (e) {}
+      try { target.dispatchEvent(new MouseEvent('mouseup', evOpts)); } catch (e) {}
+      try {
+        if (typeof target.click === 'function') {
+          target.click();
+        } else {
+          target.dispatchEvent(new MouseEvent('click', evOpts));
+        }
+      } catch (e) {}
+      if (target !== el) {
+        try { if (typeof el.click === 'function') el.click(); } catch (e) {}
       }
     }
 
-    var ignoredHosts = ['web.max.ru', 'max.ru', 'mc.yandex.ru', 'yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
+    function isMiniAppFrameUrl(src) {
+      if (!src || src.indexOf('https://') !== 0) return false;
+      try {
+        var u = new URL(src);
+        var h = u.hostname.toLowerCase();
+        var exactIgnored = ['web.max.ru', 'max.ru', 'www.max.ru', 'id.max.ru', 'auth.max.ru', 'api.max.ru'];
+        for (var a = 0; a < exactIgnored.length; a++) {
+          if (h === exactIgnored[a]) return false;
+        }
+        var suffixIgnored = ['yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
+        for (var j = 0; j < suffixIgnored.length; j++) {
+          if (h === suffixIgnored[j] || h.endsWith('.' + suffixIgnored[j])) return false;
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // 0. Check if Mini App iframe is already mounted
     var frames = document.querySelectorAll('iframe[src]');
     for (var i = 0; i < frames.length; i++) {
       var src = frames[i].src || frames[i].getAttribute('src') || '';
-      if (src.indexOf('https://') === 0) {
-        try {
-          var u = new URL(src);
-          var h = u.hostname.toLowerCase();
-          var ignored = false;
-          for (var j = 0; j < ignoredHosts.length; j++) {
-            if (h === ignoredHosts[j] || h.endsWith('.' + ignoredHosts[j])) { ignored = true; break; }
-          }
-          if (!ignored && window.VuzMaxBridge) {
-            window.VuzMaxBridge.onMiniAppFrameFound(src);
-            return JSON.stringify({ status: 'IFRAME_FOUND', url: src });
-          }
-        } catch (e) {}
+      if (isMiniAppFrameUrl(src)) {
+        if (window.VuzMaxBridge && typeof window.VuzMaxBridge.onMiniAppFrameFound === 'function') {
+          window.VuzMaxBridge.onMiniAppFrameFound(src);
+        }
+        if (window.VuzMaxTabBridge && typeof window.VuzMaxTabBridge.onMiniAppFrameFound === 'function') {
+          window.VuzMaxTabBridge.onMiniAppFrameFound(src);
+        }
+        return JSON.stringify({ status: 'IFRAME_FOUND', url: src });
       }
     }
 
     var now = Date.now();
+    var vw = window.innerWidth || 1080;
+    var vh = window.innerHeight || 1920;
+    var isWideDesktop = vw >= 820;
     var bodyTxt = ((document.body && document.body.innerText) ? document.body.innerText : '').toLowerCase();
+
+    // 1. Login screen check
     if (/введите номер|код из смс|войти по qr|регистрация/.test(bodyTxt) && bodyTxt.indexOf('расписание') === -1) {
       return JSON.stringify({ status: 'LOGIN_REQUIRED' });
     }
 
-    if (!window.__vuzLastLaunchClick || (now - window.__vuzLastLaunchClick) > 3200) {
-      var launchBtns = document.querySelectorAll('button, a, [role="button"]');
-      var bestLaunch = null;
-      var bestScore = 0;
-      for (var m = 0; m < launchBtns.length; m++) {
-        var btn = launchBtns[m];
-        if (!isVisible(btn)) continue;
-        var bt = (btn.innerText || btn.getAttribute('aria-label') || btn.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
-        var lowerBt = bt.toLowerCase();
-        var cls = ((btn.className || '') + ' ' + (btn.getAttribute('data-testid') || '')).toLowerCase();
-        if (bt.length > 48) continue;
-        var score = 0;
-        if (/^(открыть|запустить|открыть приложение|мини-приложение|расписание|смотреть расписание)$/i.test(lowerBt)) score = 10;
-        else if (/открыть|мини-прилож|веб-прилож|приложение|запустить/i.test(lowerBt)) score = 7;
-        else if (/webapp|miniapp|mini-app|bot-menu|app-button/.test(cls)) score = 8;
-        if (score > bestScore) {
-          var rect = btn.getBoundingClientRect();
-          if (window.innerWidth === 0 || rect.left > window.innerWidth * 0.20 || score >= 8) {
-            bestScore = score;
-            bestLaunch = btn;
+    // 2. Confirm Mini App launch modal if MAX Web shows a confirmation dialog
+    var dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
+    for (var d = 0; d < dialogs.length; d++) {
+      var dlg = dialogs[d];
+      if (!isVisible(dlg)) continue;
+      var dlgTxt = (dlg.innerText || '').toLowerCase();
+      if (/приложени|внешн|перейти|запустит|открыт|vuz_schedule_bot|расписани/.test(dlgTxt)) {
+        var dlgBtns = dlg.querySelectorAll('button, a, [role="button"]');
+        for (var db = 0; db < dlgBtns.length; db++) {
+          var dBtn = dlgBtns[db];
+          if (!isVisible(dBtn)) continue;
+          var dt = (dBtn.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (/^(открыть|запустить|перейти|продолжить|разрешить|да|ок|ok)$/.test(dt)) {
+            if (!window.__vuzLastConfirmClick || (now - window.__vuzLastConfirmClick) > 2500) {
+              window.__vuzLastConfirmClick = now;
+              dispatchRealClick(dBtn, false);
+              return JSON.stringify({ status: 'CLICKED_CONFIRM_DIALOG' });
+            }
+            return JSON.stringify({ status: 'WAITING_MINIAPP_LAUNCH' });
           }
         }
-      }
-      if (bestLaunch) {
-        window.__vuzLastLaunchClick = now;
-        dispatchRealClick(bestLaunch);
-        return JSON.stringify({ status: 'CLICKED_LAUNCH_BUTTON' });
       }
     }
 
-    if (!window.__vuzLastBotClick || (now - window.__vuzLastBotClick) > 3600) {
-      var chatCandidates = document.querySelectorAll('[role="listitem"], [role="option"], a, button, li, div');
-      var bestChat = null;
-      var bestChatLen = 9999;
-      for (var k = 0; k < chatCandidates.length; k++) {
-        var el = chatCandidates[k];
-        if (!isVisible(el)) continue;
-        var txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
-        if (txt.length < 6 || txt.length > 140) continue;
-        if (/расписание\s*занятий|vuz_schedule_bot/i.test(txt)) {
-          if (txt.length < bestChatLen) {
-            bestChatLen = txt.length;
-            bestChat = el;
+    // 3. Recovery: if Bot "Инфо" screen is open, click "Чат" (or top-left Back) to return to bot chat
+    var hasBotInfoScreen = bodyTxt.indexOf('инфо') !== -1 &&
+      (bodyTxt.indexOf('vuz_schedule_bot') !== -1 || bodyTxt.indexOf('расписание занят') !== -1) &&
+      (bodyTxt.indexOf('организация') !== -1 || bodyTxt.indexOf('об этом боте') !== -1 || bodyTxt.indexOf('ссылка') !== -1);
+    if (hasBotInfoScreen) {
+      if (!window.__vuzLastInfoExit || (now - window.__vuzLastInfoExit) > 2500) {
+        var infoBtns = document.querySelectorAll('button, a, [role="button"], div, span');
+        var chatBtn = null;
+        var backBtn = null;
+        for (var ib = 0; ib < infoBtns.length; ib++) {
+          var bEl = infoBtns[ib];
+          if (!isVisible(bEl)) continue;
+          var br = bEl.getBoundingClientRect();
+          if (br.height > 120) continue;
+          var bTxt = (bEl.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if ((bTxt === 'чат' || bTxt === 'открыть чат' || bTxt === 'написать') && br.width <= 200) {
+            chatBtn = bEl;
+            break;
+          }
+          if (!backBtn && br.top < 84 && br.left < 76 && br.width <= 64 && br.height <= 64 &&
+              (bEl.tagName.toLowerCase() === 'button' || bEl.getAttribute('role') === 'button')) {
+            backBtn = bEl;
+          }
+        }
+        var exitTarget = chatBtn || backBtn;
+        if (exitTarget) {
+          window.__vuzLastInfoExit = now;
+          dispatchRealClick(exitTarget, false);
+          return JSON.stringify({ status: 'EXITED_BOT_INFO' });
+        }
+      }
+      return JSON.stringify({ status: 'EXITED_BOT_INFO' });
+    }
+
+    // Detect if we are currently viewing the @vuz_schedule_bot chat
+    var isInsideBotChat = false;
+    var headerEls = document.querySelectorAll('header, div, span, h1, h2, h3, p, button, a');
+    for (var hi = 0; hi < headerEls.length; hi++) {
+      var hEl = headerEls[hi];
+      if (!isVisible(hEl)) continue;
+      var hr = hEl.getBoundingClientRect();
+      if (hr.top < -4 || hr.top > 92 || hr.height > 88) continue;
+      if (isWideDesktop && hr.left < vw * 0.22) continue;
+      var hTxt = (hEl.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (hTxt.length >= 6 && hTxt.length <= 70 &&
+          (/расписание\s*занят|расписание\s*зан|vuz_schedule_bot/.test(hTxt) || (hTxt.indexOf('расписание') !== -1 && hTxt.indexOf('бот') !== -1))) {
+        isInsideBotChat = true;
+        break;
+      }
+    }
+    if (!isInsideBotChat && bodyTxt.indexOf('посмотреть в приложени') !== -1) {
+      isInsideBotChat = true;
+    }
+
+    // 4. Recovery: if in-chat Search bar ("Поиск" + "Закрыть") is open inside the bot chat, close it
+    if (isInsideBotChat) {
+      var searchInputs = document.querySelectorAll('input');
+      for (var si = 0; si < searchInputs.length; si++) {
+        var inp = searchInputs[si];
+        if (!isVisible(inp)) continue;
+        var ph = (inp.getAttribute('placeholder') || inp.getAttribute('aria-label') || '').toLowerCase();
+        var ir = inp.getBoundingClientRect();
+        var inChatPane = !isWideDesktop || ir.left >= vw * 0.22;
+        if (inChatPane && ph.indexOf('поиск') !== -1 && ir.top < 150) {
+          var closeBtns = document.querySelectorAll('button, a, [role="button"]');
+          for (var cb = 0; cb < closeBtns.length; cb++) {
+            var cBtn = closeBtns[cb];
+            if (!isVisible(cBtn)) continue;
+            var cr = cBtn.getBoundingClientRect();
+            var cTxt = (cBtn.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            if (cTxt === 'закрыть' && Math.abs(cr.top - ir.top) < 48) {
+              if (!window.__vuzLastCloseSearch || (now - window.__vuzLastCloseSearch) > 2000) {
+                window.__vuzLastCloseSearch = now;
+                dispatchRealClick(cBtn, false);
+                return JSON.stringify({ status: 'CLOSED_SEARCH' });
+              }
+            }
           }
         }
       }
+    }
+
+    // 5. Find Mini App launch button (e.g. "Посмотреть в приложении", "Открыть приложение", etc.)
+    var forbiddenBtnRegex = /поиск|найти|search|закрыть|close|назад|back|профил|инфо|info|настройк|setting|звон|call|звук|mute|уведомл|отмен|cancel|удалит|delete|пожаловат|выход|выйти|главное\s+меню|ещё|more|прикрепит|attach|эмодзи|emoji|стикер|голосов|микрофон|камер|галере|копиров|переслат|ответит|закрепит|меню\s+чата|открыть\s+меню|подробнее/;
+    var launchCandidates = document.querySelectorAll('button, a, [role="button"], div, span');
+    var bestLaunch = null;
+    var bestScore = 0;
+    var bestTop = -1;
+
+    for (var m = 0; m < launchCandidates.length; m++) {
+      var btn = launchCandidates[m];
+      if (!isVisible(btn)) continue;
+      var rect = btn.getBoundingClientRect();
+      // Never click top chat header toolbar icons (Search, More, Back, Title)
+      if (rect.top < 68) continue;
+      // On wide desktop, ignore left chat-list sidebar
+      if (isWideDesktop && rect.left < vw * 0.22) continue;
+      // Ignore oversized containers
+      if (rect.height > 120) continue;
+
+      var tag = btn.tagName.toLowerCase();
+      var isNativeInteractive = tag === 'button' || tag === 'a' || btn.getAttribute('role') === 'button';
+      var visibleTxt = (btn.innerText || '').replace(/\s+/g, ' ').trim();
+      var ariaTxt = ((btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+      var cls = ((typeof btn.className === 'string' ? btn.className : '') + ' ' + (btn.getAttribute('data-testid') || '')).toLowerCase();
+
+      if (visibleTxt.length > 48) continue;
+      if (/\b\d{1,2}:\d{2}\b/.test(visibleTxt)) continue;
+      var lowerVis = visibleTxt.toLowerCase();
+      var lowerAria = ariaTxt.toLowerCase();
+
+      if (forbiddenBtnRegex.test(lowerVis) || forbiddenBtnRegex.test(lowerAria) || forbiddenBtnRegex.test(cls)) {
+        continue;
+      }
+
+      if (!isNativeInteractive) {
+        if (!lowerVis || lowerVis.length < 6) continue;
+        var hasMatchingChild = false;
+        for (var ch = 0; ch < btn.children.length; ch++) {
+          var ct = (btn.children[ch].innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (ct === lowerVis) { hasMatchingChild = true; break; }
+        }
+        if (hasMatchingChild) continue;
+      }
+
+      var score = 0;
+      if (/посмотреть\s+в\s+приложени|открыть\s+в\s+приложени|перейти\s+в\s+приложени|открыть\s+приложени|запустить\s+приложени|мини[- ]?приложени|веб[- ]?приложени|смотреть\s+расписани|открыть\s+расписани/i.test(lowerVis)) {
+        score = isNativeInteractive ? 13 : 12;
+      } else if (isNativeInteractive && isInsideBotChat && /^(открыть|запустить|приложение|расписание|старт|начать)$/i.test(lowerVis)) {
+        score = 10;
+      } else if (/приложени/i.test(lowerVis)) {
+        score = isNativeInteractive ? 9 : 8;
+      } else if (isNativeInteractive && isInsideBotChat && /webapp|miniapp|mini-app|bot-menu|app-button|мини[- ]?прилож|веб[- ]?прилож/.test(cls + ' ' + lowerAria)) {
+        score = 8;
+      }
+
+      // Tie-breaker: prefer the BOTTOM-MOST (latest message) launch button in the chat!
+      if (score > bestScore || (score > 0 && score === bestScore && rect.top > bestTop)) {
+        bestScore = score;
+        bestTop = rect.top;
+        bestLaunch = btn;
+      }
+    }
+
+    if (bestLaunch) {
+      if (!window.__vuzLastLaunchClick || (now - window.__vuzLastLaunchClick) > 3000) {
+        window.__vuzLastLaunchClick = now;
+        dispatchRealClick(bestLaunch, false);
+        return JSON.stringify({ status: 'CLICKED_LAUNCH_BUTTON' });
+      }
+      return JSON.stringify({ status: 'WAITING_MINIAPP_LAUNCH' });
+    }
+
+    // 6. If already inside @vuz_schedule_bot chat, NEVER fall through to chat-list clicking (prevents clicking chat header -> Info)
+    if (isInsideBotChat) {
+      if (!window.__vuzScrolledChatBottom) {
+        window.__vuzScrolledChatBottom = true;
+        var scrollers = document.querySelectorAll('div, main, section');
+        for (var sc = 0; sc < scrollers.length; sc++) {
+          var sEl = scrollers[sc];
+          if (sEl.scrollHeight > sEl.clientHeight + 120 && sEl.clientHeight > vh * 0.35) {
+            var sr = sEl.getBoundingClientRect();
+            if (!isWideDesktop || sr.left >= vw * 0.22) {
+              try { sEl.scrollTop = sEl.scrollHeight; } catch (e) {}
+            }
+          }
+        }
+      }
+      return JSON.stringify({ status: 'WAITING_IN_BOT_CHAT' });
+    }
+
+    // 7. Not inside bot chat yet -> find and open @vuz_schedule_bot from the Chat List or Search Results
+    if (!window.__vuzLastBotClick || (now - window.__vuzLastBotClick) > 2200) {
+      var chatCandidates = document.querySelectorAll('[role="listitem"], [role="option"], [role="row"], [role="button"], li, a, button, div, span, p');
+      var bestChat = null;
+      var bestChatScore = -1;
+      var bestChatArea = 99999999;
+
+      for (var k = 0; k < chatCandidates.length; k++) {
+        var el = chatCandidates[k];
+        if (!isVisible(el)) continue;
+        var cTag = el.tagName.toLowerCase();
+        if (cTag === 'input' || cTag === 'textarea') continue;
+        if (el.querySelector && el.querySelector('input, textarea')) continue;
+        var cr = el.getBoundingClientRect();
+        // Skip only extreme top edge and oversized wrappers
+        if (cr.top < 28 || cr.height < 16 || cr.height > 180 || cr.width < 48) continue;
+        if (isWideDesktop && cr.left > vw * 0.62) continue;
+
+        var txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+        if (txt.length < 6 || txt.length > 200) continue;
+        var lowerTxt = txt.toLowerCase();
+        if (/^(чаты|все|сферум|новые|найти|поиск|глобальный поиск)$/.test(lowerTxt)) continue;
+        if (!/расписание\s*занят|расписание\s*зан|vuz_schedule_bot/i.test(txt)) continue;
+
+        var role = el.getAttribute('role') || '';
+        var isRowLike = role === 'listitem' || role === 'option' || role === 'row' || role === 'button' ||
+          cTag === 'li' || cTag === 'a' || cTag === 'button' || (cr.height >= 36 && cr.width >= 150);
+        var cScore = isRowLike ? 2 : 1;
+        var area = cr.width * cr.height;
+
+        if (cScore > bestChatScore || (cScore === bestChatScore && area < bestChatArea)) {
+          bestChatScore = cScore;
+          bestChatArea = area;
+          bestChat = el;
+        }
+      }
+
       if (bestChat) {
+        // Walk up slightly if we matched an inner span/title so we prefer the interactive row without swallowing the list
+        var rowTarget = bestChat;
+        var curParent = bestChat.parentElement;
+        for (var up = 0; up < 3 && curParent; up++) {
+          var pr = curParent.getBoundingClientRect();
+          var pTxt = (curParent.innerText || '').replace(/\s+/g, ' ').trim();
+          var pTag = curParent.tagName.toLowerCase();
+          var pRole = curParent.getAttribute('role') || '';
+          if (pr.height <= 140 && pTxt.length <= 200 &&
+              (pRole === 'listitem' || pRole === 'option' || pRole === 'row' || pRole === 'button' ||
+               pTag === 'li' || pTag === 'a' || pTag === 'button' ||
+               (pr.height >= 40 && pr.width > rowTarget.getBoundingClientRect().width + 20))) {
+            rowTarget = curParent;
+          }
+          curParent = curParent.parentElement;
+        }
+
+        // If a sibling "Открыть" button sits on the same search result row and row-tap already ran once, click "Открыть"
+        var openBtnOnRow = null;
+        var rtRect = rowTarget.getBoundingClientRect();
+        var rtCenterY = rtRect.top + rtRect.height / 2;
+        var rowBtns = document.querySelectorAll('button, a, [role="button"]');
+        for (var rb = 0; rb < rowBtns.length; rb++) {
+          var rBtn = rowBtns[rb];
+          if (!isVisible(rBtn)) continue;
+          var rBtnTxt = (rBtn.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (rBtnTxt === 'открыть') {
+            var rbr = rBtn.getBoundingClientRect();
+            if (Math.abs((rbr.top + rbr.height / 2) - rtCenterY) <= 44 && rbr.left >= rtRect.left) {
+              openBtnOnRow = rBtn;
+              break;
+            }
+          }
+        }
+
+        window.__vuzChatMissCount = 0;
         window.__vuzLastBotClick = now;
-        dispatchRealClick(bestChat);
+        window.__vuzBotRowClickCount = (window.__vuzBotRowClickCount || 0) + 1;
+        if (openBtnOnRow && window.__vuzBotRowClickCount >= 2) {
+          dispatchRealClick(openBtnOnRow, false);
+        } else {
+          dispatchRealClick(rowTarget, true);
+          if (bestChat !== rowTarget) {
+            try { if (typeof bestChat.click === 'function') bestChat.click(); } catch (e) {}
+          }
+        }
         return JSON.stringify({ status: 'CLICKED_BOT_CHAT' });
+      }
+
+      // 8. Fallback: if bot chat is buried below visible chats, search vuz_schedule_bot in the chat-list "Найти" input
+      var listInputs = document.querySelectorAll('input[placeholder*="Найти" i], input[placeholder*="Поиск" i], input[type="search"], input[type="text"]');
+      var activeSearchInput = null;
+      for (var li = 0; li < listInputs.length; li++) {
+        var lInp = listInputs[li];
+        if (!isVisible(lInp)) continue;
+        var lr = lInp.getBoundingClientRect();
+        if (lr.top < 20 || lr.top > 280) continue;
+        if (isWideDesktop && lr.left > vw * 0.55) continue;
+        activeSearchInput = lInp;
+        break;
+      }
+
+      if (activeSearchInput) {
+        var curVal = (activeSearchInput.value || '').toLowerCase();
+        if (window.__vuzTypedBotSearch && curVal.indexOf('vuz_schedule_bot') === -1) {
+          window.__vuzTypedBotSearch = false;
+        }
+        window.__vuzChatMissCount = (window.__vuzChatMissCount || 0) + 1;
+        if (window.__vuzChatMissCount >= 5 && !window.__vuzTypedBotSearch) {
+          try {
+            activeSearchInput.focus();
+            var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            if (setter) setter.call(activeSearchInput, 'vuz_schedule_bot');
+            else activeSearchInput.value = 'vuz_schedule_bot';
+            activeSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            activeSearchInput.dispatchEvent(new Event('change', { bubbles: true }));
+            if ((activeSearchInput.value || '').toLowerCase().indexOf('vuz_schedule_bot') !== -1) {
+              window.__vuzTypedBotSearch = true;
+              return JSON.stringify({ status: 'SEARCHED_BOT_IN_CHATS' });
+            }
+          } catch (e) {}
+        }
       }
     }
 
@@ -1283,7 +1778,37 @@ class MaxBackgroundWebSyncService(
   window.__vuzBgBridgeInstalled = true;
   var host = (location && location.hostname ? location.hostname : '').toLowerCase();
   var isMaxHost = host === 'max.ru' || host.endsWith('.max.ru') || host.endsWith('.oneme.ru');
-  if (isMaxHost) return;
+  if (isMaxHost) {
+    function scanBgFrames() {
+      try {
+        var frames = document.querySelectorAll('iframe[src]');
+        var exactIgnored = ['web.max.ru', 'max.ru', 'www.max.ru', 'id.max.ru', 'auth.max.ru', 'api.max.ru'];
+        var suffixIgnored = ['yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
+        for (var i = 0; i < frames.length; i++) {
+          var src = frames[i].src || frames[i].getAttribute('src') || '';
+          if (src.indexOf('https://') !== 0) continue;
+          var h = new URL(src).hostname.toLowerCase();
+          var blocked = exactIgnored.indexOf(h) !== -1;
+          for (var j = 0; !blocked && j < suffixIgnored.length; j++) {
+            if (h === suffixIgnored[j] || h.endsWith('.' + suffixIgnored[j])) blocked = true;
+          }
+          if (!blocked && window.VuzMaxBridge) {
+            window.VuzMaxBridge.onMiniAppFrameFound(src);
+            return;
+          }
+        }
+      } catch (e) {}
+    }
+    try {
+      var obs = new MutationObserver(scanBgFrames);
+      if (document.documentElement) {
+        obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+      }
+      setInterval(scanBgFrames, 1200);
+      scanBgFrames();
+    } catch (e) {}
+    return;
+  }
 
   function looksLikeScheduleJson(text) {
     if (!text || text.length < 25 || text.length > 900000) return false;
@@ -1291,10 +1816,23 @@ class MaxBackgroundWebSyncService(
     if (trimmed[0] !== '{' && trimmed[0] !== '[') return false;
     var lower = trimmed.toLowerCase();
     return lower.indexOf('lesson') !== -1 || lower.indexOf('schedule') !== -1 ||
-      lower.indexOf('discipline') !== -1 || lower.indexOf('subject') !== -1 ||
-      lower.indexOf('auditor') !== -1 || lower.indexOf('building') !== -1 ||
-      lower.indexOf('start_time') !== -1 || lower.indexOf('time_start') !== -1 ||
-      lower.indexOf('starttime') !== -1 || lower.indexOf('teacher') !== -1;
+      lower.indexOf('timetable') !== -1 || lower.indexOf('discipline') !== -1 ||
+      lower.indexOf('subject') !== -1 || lower.indexOf('auditor') !== -1 ||
+      lower.indexOf('building') !== -1 || lower.indexOf('start_time') !== -1 ||
+      lower.indexOf('time_start') !== -1 || lower.indexOf('starttime') !== -1 ||
+      lower.indexOf('beginlesson') !== -1 || lower.indexOf('teacher') !== -1;
+  }
+
+  var lastHtmlLen = 0;
+  function reportDomHtml() {
+    try {
+      if (!document.documentElement || !window.VuzMaxBridge) return;
+      var txt = (document.body && document.body.innerText) ? document.body.innerText : '';
+      if (txt.indexOf(':') !== -1 && Math.abs(txt.length - lastHtmlLen) > 15) {
+        lastHtmlLen = txt.length;
+        window.VuzMaxBridge.onDomHtmlCaptured(location.href, document.documentElement.outerHTML);
+      }
+    } catch (e) {}
   }
 
   try {
@@ -1308,7 +1846,22 @@ class MaxBackgroundWebSyncService(
     var origFetch = window.fetch;
     if (typeof origFetch === 'function') {
       window.fetch = function() {
-        var reqUrl = typeof arguments[0] === 'string' ? arguments[0] : (arguments[0] && arguments[0].url) || '';
+        var reqUrl = '';
+        var authHdr = '';
+        try {
+          reqUrl = typeof arguments[0] === 'string' ? arguments[0] : (arguments[0] && arguments[0].url) || '';
+          var opts = arguments[1];
+          if (opts && opts.headers) {
+            if (typeof opts.headers.get === 'function') {
+              authHdr = opts.headers.get('Authorization') || opts.headers.get('authorization') || '';
+            } else {
+              authHdr = opts.headers['Authorization'] || opts.headers['authorization'] || '';
+            }
+          }
+          if (authHdr && window.VuzMaxBridge) {
+            window.VuzMaxBridge.onSessionMeta(location.href, '', String(authHdr));
+          }
+        } catch (e) {}
         return origFetch.apply(this, arguments).then(function(resp) {
           try {
             var ct = (resp.headers && resp.headers.get('content-type')) || '';
@@ -1329,9 +1882,18 @@ class MaxBackgroundWebSyncService(
   try {
     var origOpen = XMLHttpRequest.prototype.open;
     var origSend = XMLHttpRequest.prototype.send;
+    var origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
     XMLHttpRequest.prototype.open = function(method, url) {
       this.__vuzUrl = url || '';
       return origOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+      try {
+        if (name && name.toLowerCase() === 'authorization' && value && window.VuzMaxBridge) {
+          window.VuzMaxBridge.onSessionMeta(location.href, '', String(value));
+        }
+      } catch (e) {}
+      return origSetHeader.apply(this, arguments);
     };
     XMLHttpRequest.prototype.send = function() {
       this.addEventListener('load', function() {
@@ -1347,6 +1909,9 @@ class MaxBackgroundWebSyncService(
       return origSend.apply(this, arguments);
     };
   } catch (e) {}
+
+  setTimeout(reportDomHtml, 900);
+  setInterval(reportDomHtml, 1800);
 })();
 """
 

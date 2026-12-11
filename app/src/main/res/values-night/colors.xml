@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Dark Widget Palette (fallback for API < 31) -->
+    <color name="widget_card_bg">#141821</color>
+    <color name="widget_card_border">#2C3344</color>
+    <color name="widget_row_bg">#1E2432</color>
+    <color name="widget_row_active_bg">#243452</color>
+    <color name="widget_row_active_border">#8AB4F8</color>
+    <color name="widget_row_dimmed_bg">#171C27</color>
+    <color name="widget_row_dimmed_border">#242B3A</color>
+
+    <color name="widget_pill_bg">#283042</color>
+    <color name="widget_on_pill">#D6DEEE</color>
+    <color name="widget_pill_active_bg">#A8C7FA</color>
+    <color name="widget_on_pill_active">#062E6F</color>
+
+    <color name="widget_capsule_tomorrow_bg">#D8BDFB</color>
+    <color name="widget_capsule_tomorrow_border">#B694E3</color>
+    <color name="widget_on_capsule_tomorrow">#2F194D</color>
+
+    <color name="widget_countdown_next_bg">#1E3560</color>
+    <color name="widget_countdown_next_border">#5E8CE0</color>
+    <color name="widget_on_countdown_next">#D6E4FF</color>
+
+    <color name="widget_countdown_live_bg">#173F33</color>
+    <color name="widget_countdown_live_border">#43B88C</color>
+    <color name="widget_on_countdown_live">#C2F7DE</color>
+
+    <color name="widget_text_primary">#ECEFF7</color>
+    <color name="widget_text_secondary">#B6BFCE</color>
+    <color name="widget_text_muted">#8C96A8</color>
+    <color name="widget_text_accent">#A8C7FA</color>
+    <color name="widget_text_dimmed">#7A8496</color>
+    <color name="widget_text_dimmed_secondary">#646D7E</color>
+
+    <color name="widget_badge_lecture_bg">#A8C7FA</color>
+    <color name="widget_on_badge_lecture">#062E6F</color>
+    <color name="widget_badge_practice_bg">#9CD6BE</color>
+    <color name="widget_on_badge_practice">#0A3828</color>
+    <color name="widget_badge_lab_bg">#D8BDFB</color>
+    <color name="widget_on_badge_lab">#331B54</color>
+    <color name="widget_badge_other_bg">#BEC7DC</color>
+    <color name="widget_on_badge_other">#232B3A</color>
+
+    <color name="widget_toggle_track_bg">#1C2230</color>
+    <color name="widget_toggle_track_border">#333C50</color>
+    <color name="widget_timeline_dot">#A8C7FA</color>
+    <color name="widget_timeline_line">#5B7AB0</color>
+    <color name="widget_timeline_dot_live">#5AD1A2</color>
+    <color name="widget_timeline_line_live">#348F6B</color>
+</resources>

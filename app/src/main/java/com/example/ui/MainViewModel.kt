@@ -8,7 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.VuzFirestoreRepository
 import com.example.data.model.GradeRecord
 import com.example.data.model.ScheduleLesson
+import com.example.data.model.ScheduleShareHostMeta
 import com.example.data.model.ScheduleSourceType
+import com.example.data.model.ShareClientStatus
+import com.example.data.model.SharedClientRecord
 import com.example.data.model.StudentDeadline
 import com.example.data.model.StudentProfile
 import com.example.data.model.ThemeMode
@@ -19,12 +22,16 @@ import com.example.data.sync.MaxHtmlScheduleService
 import com.example.data.sync.ScheduleImportEngine
 import com.example.notifications.ClassReminderManager
 import com.example.notifications.ScheduledReminder
+import com.example.R
 import com.example.util.DateTimeUtils
+import com.example.util.IphoneExportHelper
 import com.example.widget.WidgetScheduleStore
 import com.google.firebase.Firebase
+import com.google.firebase.app
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,11 +39,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
+@OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class MainViewModel(
     private val repository: VuzFirestoreRepository,
     private val importEngine: ScheduleImportEngine,
@@ -54,10 +69,91 @@ class MainViewModel(
         .catch { error -> emit(unwrapFlowError(error, "Не удалось загрузить профиль")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
-    val lessonsState: StateFlow<UiState<List<ScheduleLesson>>> = repository.observeLessons(currentUserId)
+    private val ownLessonsState: StateFlow<UiState<List<ScheduleLesson>>> = repository.observeLessons(currentUserId)
         .map<List<ScheduleLesson>, UiState<List<ScheduleLesson>>> { UiState.Success(it) }
         .catch { error -> emit(unwrapFlowError(error, "Не удалось загрузить расписание")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val shareHostMeta: StateFlow<ScheduleShareHostMeta?> = profileState
+        .map { (it as? UiState.Success)?.data?.shareKey.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { shareKey ->
+            if (shareKey.isBlank()) flowOf(null)
+            else repository.observeShareHostMeta(currentUserId).catch { emit(null) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val shareClients: StateFlow<List<SharedClientRecord>> = profileState
+        .map { (it as? UiState.Success)?.data?.shareKey.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { shareKey ->
+            if (shareKey.isBlank()) flowOf(emptyList())
+            else repository.observeShareClients(currentUserId).catch { emit(emptyList()) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val clientMembershipState: StateFlow<UiState<SharedClientRecord?>> = profileState
+        .map { (it as? UiState.Success)?.data?.linkedHostUserId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { hostUid ->
+            if (hostUid.isBlank()) {
+                flowOf<UiState<SharedClientRecord?>>(UiState.Success(null))
+            } else {
+                repository.observeClientMembership(hostUid, currentUserId)
+                    .map<SharedClientRecord?, UiState<SharedClientRecord?>> { UiState.Success(it) }
+                    .catch { emit(UiState.Success(null)) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val clientMembership: StateFlow<SharedClientRecord?> = clientMembershipState
+        .map { (it as? UiState.Success)?.data }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    private val sharedSnapshotState: StateFlow<VuzFirestoreRepository.SharedSnapshotPayload?> = combine(
+        profileState.map { (it as? UiState.Success)?.data?.linkedHostUserId.orEmpty() }.distinctUntilChanged(),
+        clientMembershipState
+    ) { hostUid, memState ->
+        val mem = (memState as? UiState.Success)?.data
+        if (hostUid.isNotBlank() && mem?.resolvedStatus() == ShareClientStatus.APPROVED) hostUid else ""
+    }
+        .distinctUntilChanged()
+        .flatMapLatest { approvedHostUid ->
+            if (approvedHostUid.isBlank()) {
+                flowOf(null)
+            } else {
+                repository.observeSharedScheduleSnapshot(approvedHostUid, currentUserId)
+                    .catch { emit(null) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val isViewingSharedSchedule: StateFlow<Boolean> = combine(
+        clientMembership,
+        sharedSnapshotState
+    ) { membership, snapshot ->
+        membership?.resolvedStatus() == ShareClientStatus.APPROVED && snapshot != null
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    val sharedHostMetaSummary: StateFlow<Pair<String, String>?> = sharedSnapshotState
+        .map { snap -> snap?.let { it.groupName to it.universityName } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val sharedHostParityOffset: StateFlow<Int?> = sharedSnapshotState
+        .map { snap -> snap?.weekParityOffset?.toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val lessonsState: StateFlow<UiState<List<ScheduleLesson>>> = combine(
+        ownLessonsState,
+        clientMembership,
+        sharedSnapshotState
+    ) { ownState, membership, sharedPayload ->
+        if (membership?.resolvedStatus() == ShareClientStatus.APPROVED && sharedPayload != null) {
+            UiState.Success(sharedPayload.lessons)
+        } else {
+            ownState
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
     val gradesState: StateFlow<UiState<List<GradeRecord>>> = repository.observeGrades(currentUserId)
         .map<List<GradeRecord>, UiState<List<GradeRecord>>> { UiState.Success(it) }
@@ -81,6 +177,9 @@ class MainViewModel(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    private val _isShareBusy = MutableStateFlow(false)
+    val isShareBusy: StateFlow<Boolean> = _isShareBusy.asStateFlow()
+
     private val _syncStatusText = MutableStateFlow<String?>(null)
     val syncStatusText: StateFlow<String?> = _syncStatusText.asStateFlow()
 
@@ -100,6 +199,8 @@ class MainViewModel(
         initializeUserProfile()
         startClockTicker()
         observeRemindersReschedule()
+        observeSharedHostSnapshotMirror()
+        observeClientRevocationGuard()
         autoSyncMaxOnLaunch()
     }
 
@@ -128,18 +229,20 @@ class MainViewModel(
 
     private fun observeRemindersReschedule() {
         viewModelScope.launch {
-            combine(profileState, lessonsState) { pState, lState ->
+            combine(profileState, lessonsState, sharedSnapshotState) { pState, lState, sharedSnap ->
                 val profile = (pState as? UiState.Success)?.data
                 val lessons = (lState as? UiState.Success)?.data
-                profile to lessons
-            }.collect { (profile, lessons) ->
+                Triple(profile, lessons, sharedSnap)
+            }.collect { (profile, lessons, sharedSnap) ->
                 if (profile != null && lessons != null) {
+                    val effectiveParity = (sharedSnap?.weekParityOffset ?: profile.weekParityOffset).toInt()
+                    val effectiveGroup = sharedSnap?.groupName?.takeIf { it.isNotBlank() } ?: profile.groupName
                     val myLessons = lessons.filterNot { it.isOtherSubgroupFor(profile.subgroup) }
                     val scheduled = ClassReminderManager.rescheduleAll(
                         context = appContext,
                         lessons = myLessons,
                         enabled = profile.notificationsEnabled,
-                        parityOffset = profile.weekParityOffset.toInt(),
+                        parityOffset = effectiveParity,
                         minutesBefore = profile.reminderMinutesBefore.toInt(),
                         muteWeekends = profile.muteWeekends
                     )
@@ -147,8 +250,8 @@ class MainViewModel(
                     WidgetScheduleStore.saveAndRefresh(
                         context = appContext,
                         lessons = lessons,
-                        groupName = profile.groupName,
-                        parityOffset = profile.weekParityOffset.toInt(),
+                        groupName = effectiveGroup,
+                        parityOffset = effectiveParity,
                         selectedSubgroup = profile.subgroup
                     )
                 }
@@ -156,11 +259,86 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Automatically mirrors host's own schedule updates to `scheduleShares/{uid}/snapshots/current`
+     * whenever the user has active key-based sharing enabled.
+     */
+    private fun observeSharedHostSnapshotMirror() {
+        viewModelScope.launch {
+            combine(profileState, ownLessonsState) { pState, lState ->
+                val profile = (pState as? UiState.Success)?.data
+                val lessons = (lState as? UiState.Success)?.data
+                profile to lessons
+            }
+                .debounce(450L)
+                .collect { (profile, lessons) ->
+                    if (profile != null && profile.shareKey.isNotBlank() && lessons != null) {
+                        repository.publishSharedSnapshotIfActive(
+                            userId = currentUserId,
+                            profile = profile,
+                            lessonsOverride = lessons
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * Detects if a host removed this client, verifying against the server before detaching
+     * so transient local cache misses or join-batch updates never disconnect the client.
+     */
+    private fun observeClientRevocationGuard() {
+        viewModelScope.launch {
+            profileState
+                .map { (it as? UiState.Success)?.data?.linkedHostUserId.orEmpty() }
+                .distinctUntilChanged()
+                .flatMapLatest { hostUid ->
+                    if (hostUid.isBlank()) {
+                        flowOf(false)
+                    } else {
+                        repository.observeClientMembership(hostUid, currentUserId)
+                            .map { record -> record == null }
+                            .catch { emit(false) }
+                    }
+                }
+                .collect { maybeMissing ->
+                    if (!maybeMissing) return@collect
+                    delay(1_200L)
+                    if (_isShareBusy.value) return@collect
+                    val currentHostUid = (profileState.value as? UiState.Success)?.data?.linkedHostUserId.orEmpty()
+                    if (currentHostUid.isBlank()) return@collect
+                    val confirmedMissing = repository.confirmClientMembershipMissingOnServer(
+                        hostUserId = currentHostUid,
+                        clientUserId = currentUserId
+                    )
+                    val stillSameHost = (profileState.value as? UiState.Success)?.data?.linkedHostUserId == currentHostUid
+                    if (confirmedMissing && stillSameHost && !_isShareBusy.value) {
+                        repository.disconnectFromSharedSchedule(currentUserId, "")
+                        _snackbarMessage.value = "Доступ к общему расписанию отключён владельцем"
+                    }
+                }
+        }
+    }
+
     private fun autoSyncMaxOnLaunch() {
         if (!htmlScheduleService.isAutoSyncEnabled(appContext)) return
         if (!htmlScheduleService.hasAnyMaxAuthSession(appContext)) return
         viewModelScope.launch {
-            delay(1_200L)
+            // Briefly wait for cached/network Firestore profile & lessons so we don't launch MAX needlessly
+            val profile = withTimeoutOrNull(900L) {
+                profileState.filterIsInstance<UiState.Success<StudentProfile?>>().first().data
+            }
+            if (!profile?.linkedHostUserId.isNullOrBlank()) {
+                // Linked clients receive updates purely from server without touching MAX
+                return@launch
+            }
+            val currentLessons = (ownLessonsState.value as? UiState.Success)?.data.orEmpty()
+            val lastSyncMs = htmlScheduleService.getLastSuccessfulSyncMillis(appContext)
+            val recentlySynced = lastSyncMs > 0L && (System.currentTimeMillis() - lastSyncMs) < AUTO_SYNC_FRESHNESS_MS
+            if (recentlySynced && currentLessons.isNotEmpty()) {
+                return@launch
+            }
+            delay(200L)
             syncFromSavedMaxSession(autoInsert = true, silentOnFailure = true)
         }
     }
@@ -292,11 +470,14 @@ class MainViewModel(
             ).onSuccess {
                 val profile = (profileState.value as? UiState.Success)?.data
                 val lessons = (lessonsState.value as? UiState.Success)?.data.orEmpty()
+                val effectiveGroup = sharedSnapshotState.value?.groupName?.takeIf { it.isNotBlank() }
+                    ?: profile?.groupName.orEmpty()
+                val effectiveParity = (sharedSnapshotState.value?.weekParityOffset ?: profile?.weekParityOffset ?: 0L).toInt()
                 WidgetScheduleStore.saveAndRefresh(
                     context = appContext,
                     lessons = lessons,
-                    groupName = profile?.groupName.orEmpty(),
-                    parityOffset = (profile?.weekParityOffset ?: 0L).toInt(),
+                    groupName = effectiveGroup,
+                    parityOffset = effectiveParity,
                     selectedSubgroup = normalized
                 )
                 _snackbarMessage.value = if (normalized.isNotBlank()) {
@@ -383,6 +564,11 @@ class MainViewModel(
     }
 
     fun syncCurrentSource() {
+        val linkedHost = (profileState.value as? UiState.Success)?.data?.linkedHostUserId.orEmpty()
+        if (linkedHost.isNotBlank()) {
+            _snackbarMessage.value = "Расписание обновляется с сервера по ключу доступа"
+            return
+        }
         if (htmlScheduleService.hasAnyMaxAuthSession(appContext)) {
             syncFromSavedMaxSession(autoInsert = true)
         } else {
@@ -399,6 +585,14 @@ class MainViewModel(
         silentOnFailure: Boolean = false,
         onFinished: () -> Unit = {}
     ) {
+        val linkedHost = (profileState.value as? UiState.Success)?.data?.linkedHostUserId.orEmpty()
+        if (linkedHost.isNotBlank()) {
+            if (!silentOnFailure) {
+                _snackbarMessage.value = "Вы подключены к серверному расписанию — MAX не используется"
+            }
+            onFinished()
+            return
+        }
         if (_isSyncing.value) {
             onFinished()
             return
@@ -465,6 +659,10 @@ class MainViewModel(
     }
 
     fun clearAllSchedule() {
+        if (isViewingSharedSchedule.value) {
+            _snackbarMessage.value = "Отключитесь от общего расписания в Настройках, чтобы редактировать своё"
+            return
+        }
         if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
@@ -649,6 +847,10 @@ class MainViewModel(
     // --- Lesson CRUD ---
 
     fun saveLesson(lesson: ScheduleLesson, onSaved: () -> Unit = {}) {
+        if (isViewingSharedSchedule.value) {
+            _snackbarMessage.value = "Нельзя изменять чужое расписание с сервера"
+            return
+        }
         viewModelScope.launch {
             repository.saveLesson(currentUserId, lesson)
                 .onSuccess {
@@ -662,6 +864,10 @@ class MainViewModel(
     }
 
     fun deleteLesson(lessonId: String) {
+        if (isViewingSharedSchedule.value) {
+            _snackbarMessage.value = "Нельзя удалять пары из общего расписания"
+            return
+        }
         viewModelScope.launch {
             repository.deleteLesson(currentUserId, lessonId)
                 .onSuccess { _snackbarMessage.value = "Пара удалена" }
@@ -722,6 +928,227 @@ class MainViewModel(
         }
     }
 
+    // --- Server Schedule Sharing (Host & Client) ---
+
+    fun enableScheduleSharing(rotateKey: Boolean = false) {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val profile = (profileState.value as? UiState.Success)?.data
+                val lessons = (ownLessonsState.value as? UiState.Success)?.data.orEmpty()
+                repository.enableOrRotateScheduleShare(
+                    userId = currentUserId,
+                    profile = profile,
+                    currentLessons = lessons,
+                    rotateKey = rotateKey
+                ).onSuccess { key ->
+                    _snackbarMessage.value = if (rotateKey) {
+                        "Новый ключ доступа создан: $key"
+                    } else {
+                        "Раздача расписания включена. Ключ: $key"
+                    }
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось включить доступ по ключу"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun disableScheduleSharing() {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val currentKey = (profileState.value as? UiState.Success)?.data?.shareKey.orEmpty()
+                repository.disableScheduleShare(
+                    userId = currentUserId,
+                    currentShareKey = currentKey
+                ).onSuccess {
+                    _snackbarMessage.value = "Раздача расписания по ключу отключена"
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось отключить раздачу"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun approveShareClient(clientUserId: String) {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val profile = (profileState.value as? UiState.Success)?.data
+                val lessons = (ownLessonsState.value as? UiState.Success)?.data
+                repository.approveShareClient(
+                    hostUserId = currentUserId,
+                    clientUserId = clientUserId,
+                    profile = profile,
+                    currentLessons = lessons
+                ).onSuccess {
+                    // Ensure latest snapshot is published for the newly approved client
+                    if (profile != null && lessons != null) {
+                        repository.publishSharedSnapshotIfActive(currentUserId, profile, lessons)
+                    }
+                    _snackbarMessage.value = "Подключение подтверждено"
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось подтвердить клиента"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun removeShareClient(clientUserId: String) {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val profile = (profileState.value as? UiState.Success)?.data
+                val lessons = (ownLessonsState.value as? UiState.Success)?.data
+                repository.removeShareClient(
+                    hostUserId = currentUserId,
+                    clientUserId = clientUserId,
+                    profile = profile,
+                    currentLessons = lessons
+                ).onSuccess {
+                    _snackbarMessage.value = "Доступ клиента отозван"
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось удалить клиента"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun exportNamedIphoneHtml(
+        context: Context,
+        recipientName: String,
+        defaultSubgroup: String
+    ) {
+        if (_isShareBusy.value) return
+        val profile = (profileState.value as? UiState.Success)?.data
+        if (!profile?.linkedHostUserId.isNullOrBlank()) {
+            _snackbarMessage.value = "Сначала отключитесь от чужого расписания, чтобы выдавать именной HTML-доступ к своему"
+            return
+        }
+        val projectId = runCatching { Firebase.app.options.projectId.orEmpty() }.getOrDefault("")
+        val databaseId = appContext.getString(R.string.firestore_database_id)
+        if (projectId.isBlank() || databaseId.isBlank()) {
+            _snackbarMessage.value = "Облачный сервер не настроен"
+            return
+        }
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val ownLessons = (ownLessonsState.value as? UiState.Success)?.data.orEmpty()
+                repository.createNamedIphoneClient(
+                    hostUserId = currentUserId,
+                    profile = profile,
+                    currentLessons = ownLessons,
+                    recipientName = recipientName
+                ).onSuccess { handle ->
+                    IphoneExportHelper.shareNamedLiveHtmlForIphone(
+                        context = context,
+                        config = IphoneExportHelper.LiveIphoneHtmlConfig(
+                            mode = IphoneExportHelper.LiveIphoneHtmlMode.NAMED,
+                            projectId = projectId,
+                            databaseId = databaseId,
+                            hostUserId = handle.hostUserId,
+                            webToken = handle.webToken,
+                            clientName = handle.recipientName,
+                            defaultSubgroup = defaultSubgroup
+                        ),
+                        initialLessons = ownLessons,
+                        groupName = profile?.groupName.orEmpty(),
+                        universityName = profile?.universityName.orEmpty(),
+                        parityOffset = (profile?.weekParityOffset ?: 0L).toInt()
+                    ).onSuccess {
+                        _snackbarMessage.value =
+                            "Клиент «${handle.recipientName}» добавлен в список доступа. Отправьте HTML на iPhone."
+                    }.onFailure {
+                        _snackbarMessage.value = "Клиент добавлен, но не удалось открыть меню отправки файла"
+                    }
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось создать именной HTML для iPhone"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun exportUniversalIphoneHtml(context: Context) {
+        val projectId = runCatching { Firebase.app.options.projectId.orEmpty() }.getOrDefault("")
+        val databaseId = appContext.getString(R.string.firestore_database_id)
+        if (projectId.isBlank() || databaseId.isBlank()) {
+            _snackbarMessage.value = "Облачный сервер не настроен"
+            return
+        }
+        IphoneExportHelper.shareUniversalKeyHtmlForIphone(
+            context = context,
+            projectId = projectId,
+            databaseId = databaseId
+        ).onFailure {
+            _snackbarMessage.value = "Не удалось создать пустой HTML-файл для iPhone"
+        }
+    }
+
+    fun connectByShareKey(rawKey: String) {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val profile = (profileState.value as? UiState.Success)?.data
+                val firebaseUser = Firebase.auth.currentUser
+                val myName = profile?.displayName?.takeIf { it.isNotBlank() }
+                    ?: firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+                    ?: "Студент"
+                val myEmail = profile?.email?.takeIf { it.isNotBlank() }
+                    ?: firebaseUser?.email.orEmpty()
+                repository.requestJoinScheduleByKey(
+                    clientUserId = currentUserId,
+                    rawKey = rawKey,
+                    clientDisplayName = myName,
+                    clientEmail = myEmail,
+                    previousHostUserId = profile?.linkedHostUserId.orEmpty()
+                ).onSuccess { (_, hostLabel) ->
+                    _snackbarMessage.value = "Заявка отправлена ($hostLabel). Ожидайте подтверждения владельца."
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось подключиться по ключу"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
+    fun disconnectFromSharedSchedule() {
+        if (_isShareBusy.value) return
+        viewModelScope.launch {
+            _isShareBusy.value = true
+            try {
+                val hostUid = (profileState.value as? UiState.Success)?.data?.linkedHostUserId.orEmpty()
+                repository.disconnectFromSharedSchedule(
+                    clientUserId = currentUserId,
+                    hostUserId = hostUid
+                ).onSuccess {
+                    _snackbarMessage.value = "Вы отключились от серверного расписания"
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось отключиться"
+                }
+            } finally {
+                _isShareBusy.value = false
+            }
+        }
+    }
+
     // --- Notifications Test ---
 
     fun sendTestNotification() {
@@ -752,5 +1179,6 @@ class MainViewModel(
     private companion object {
         const val TAG = "MainViewModel"
         const val STOP_TIMEOUT_MS = 5000L
+        const val AUTO_SYNC_FRESHNESS_MS = 25 * 60_000L
     }
 }

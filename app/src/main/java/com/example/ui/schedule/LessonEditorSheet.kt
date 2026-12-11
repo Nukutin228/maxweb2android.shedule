@@ -34,6 +34,12 @@ import com.example.data.model.ScheduleSourceType
 import com.example.data.model.WeekParity
 import com.example.util.DateTimeUtils
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+
 private val StandardSlots = listOf(
     "09:40" to "11:10",
     "11:20" to "12:50",
@@ -41,6 +47,15 @@ private val StandardSlots = listOf(
     "15:30" to "17:00",
     "17:10" to "18:40",
     "18:50" to "20:20"
+)
+
+private val CustomTypeSuggestions = listOf(
+    "Зачёт",
+    "Дифзачёт",
+    "Коллоквиум",
+    "Консультация",
+    "Защита",
+    "Пересдача"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +67,7 @@ fun LessonEditorSheet(
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var selectedType by remember { mutableStateOf(initial.resolvedType()) }
+    var customType by remember { mutableStateOf(initial.customLessonType) }
     var dayOfWeek by remember { mutableIntStateOf(initial.dayOfWeek.toInt().coerceIn(1, 7)) }
     var startTime by remember { mutableStateOf(initial.startTime) }
     var endTime by remember { mutableStateOf(initial.endTime) }
@@ -93,8 +109,8 @@ fun LessonEditorSheet(
                     .testTag("lesson_title_input")
             )
 
-            // Lesson Type Chips
-            Text("Тип занятия", style = MaterialTheme.typography.labelLarge)
+            // Lesson Type Chips + Custom User-Typed Lesson Type
+            Text("Тип занятия и цвет", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -103,7 +119,57 @@ fun LessonEditorSheet(
                     FilterChip(
                         selected = selectedType == type,
                         onClick = { selectedType = type },
-                        label = { Text(type.labelRu) }
+                        label = { Text(type.labelRu) },
+                        modifier = Modifier.testTag("lesson_type_chip_${type.name}")
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = customType,
+                onValueChange = { customType = it.take(40) },
+                label = { Text("Свой тип занятия (необязательно)") },
+                placeholder = { Text("Например: Зачёт, Коллоквиум, Защита") },
+                singleLine = true,
+                trailingIcon = {
+                    if (customType.isNotEmpty()) {
+                        IconButton(
+                            onClick = { customType = "" },
+                            modifier = Modifier.testTag("clear_custom_type_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Очистить свой тип",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lesson_custom_type_input")
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CustomTypeSuggestions.forEach { preset ->
+                    val isSelected = customType.trim().equals(preset, ignoreCase = true)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            if (isSelected) {
+                                customType = ""
+                            } else {
+                                customType = preset
+                                if (preset == "Зачёт" || preset == "Дифзачёт" || preset == "Пересдача") {
+                                    selectedType = LessonType.EXAM
+                                }
+                            }
+                        },
+                        label = { Text(preset, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("custom_type_preset_$preset")
                     )
                 }
             }
@@ -231,8 +297,9 @@ fun LessonEditorSheet(
                                 initial.copy(
                                     title = title.trim(),
                                     lessonType = selectedType.name,
+                                    customLessonType = customType.trim().take(40),
                                     dayOfWeek = dayOfWeek.toLong(),
-                                    weekParity = WeekParity.ALL.name,
+                                    weekParity = initial.weekParity.ifBlank { WeekParity.ALL.name },
                                     startTime = DateTimeUtils.normalizeHhMm(startTime),
                                     endTime = DateTimeUtils.normalizeHhMm(endTime),
                                     room = room.trim(),

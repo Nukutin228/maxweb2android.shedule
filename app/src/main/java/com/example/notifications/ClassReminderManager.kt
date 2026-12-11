@@ -97,7 +97,7 @@ object ClassReminderManager {
                         ScheduledReminder(
                             requestCode = code,
                             lessonTitle = lesson.title,
-                            lessonTypeShort = lesson.resolvedType().shortRu,
+                            lessonTypeShort = lesson.resolvedTypeShortRu(),
                             room = lesson.formattedLocation(),
                             teacher = lesson.teacher,
                             startTime = lesson.startTime,

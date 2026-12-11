@@ -85,15 +85,17 @@ private const val TAB_IFRAME_WATCHER_JS = """
   window.__vuzMaxTabWatcher = true;
   var host = (location && location.hostname ? location.hostname : '').toLowerCase();
   var isMaxHost = host === 'max.ru' || host.endsWith('.max.ru') || host.endsWith('.oneme.ru');
-  var ignoredHosts = ['web.max.ru', 'max.ru', 'mc.yandex.ru', 'yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
+  var exactIgnored = ['web.max.ru', 'max.ru', 'www.max.ru', 'id.max.ru', 'auth.max.ru', 'api.max.ru'];
+  var suffixIgnored = ['yandex.ru', 'google.com', 'googletagmanager.com', 'top-fwz1.mail.ru', 'sentry.io'];
 
   function isMiniAppUrl(url) {
     if (!url || typeof url !== 'string' || !url.startsWith('https://')) return false;
     try {
       var u = new URL(url);
       var h = u.hostname.toLowerCase();
-      for (var i = 0; i < ignoredHosts.length; i++) {
-        if (h === ignoredHosts[i] || h.endsWith('.' + ignoredHosts[i])) return false;
+      if (exactIgnored.indexOf(h) !== -1) return false;
+      for (var i = 0; i < suffixIgnored.length; i++) {
+        if (h === suffixIgnored[i] || h.endsWith('.' + suffixIgnored[i])) return false;
       }
       return true;
     } catch (e) { return false; }
@@ -190,7 +192,7 @@ fun MaxScheduleWebTabScreen(
     LaunchedEffect(isInsideMiniApp) {
         if (!isInsideMiniApp) {
             switchedToToday = false
-            repeat(18) {
+            repeat(45) {
                 delay(1_400L)
                 val wv = webViewRef ?: return@LaunchedEffect
                 if (loadError != null) return@repeat
@@ -200,7 +202,11 @@ fun MaxScheduleWebTabScreen(
                     }.getOrDefault("")
                     when (status) {
                         "CLICKED_BOT_CHAT" -> statusText = "Открываю чат @vuz_schedule_bot..."
-                        "CLICKED_LAUNCH_BUTTON" -> statusText = "Запускаю виджет расписания..."
+                        "SEARCHED_BOT_IN_CHATS" -> statusText = "Ищу @vuz_schedule_bot в чатах..."
+                        "CLICKED_LAUNCH_BUTTON", "WAITING_MINIAPP_LAUNCH" -> statusText = "Запускаю виджет расписания..."
+                        "CLICKED_CONFIRM_DIALOG" -> statusText = "Подтверждаю запуск виджета..."
+                        "EXITED_BOT_INFO" -> statusText = "Возвращаюсь в чат @vuz_schedule_bot..."
+                        "CLOSED_SEARCH" -> statusText = "Закрываю поиск в чате..."
                         "IFRAME_FOUND" -> statusText = "Виджет найден, открываю «Сегодня»..."
                         "LOGIN_REQUIRED" -> statusText = "Войдите в аккаунт MAX"
                     }

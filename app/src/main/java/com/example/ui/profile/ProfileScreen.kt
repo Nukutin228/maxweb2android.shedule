@@ -1,5 +1,10 @@
 package com.example.ui.profile
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,38 +45,92 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ScheduleLesson
+import com.example.data.model.ShareClientStatus
+import com.example.data.model.SharedClientRecord
 import com.example.data.model.StudentProfile
 import com.example.data.model.ThemeMode
+import com.example.data.model.WidgetThemeStyle
+import com.example.notifications.ClassReminderManager
+import com.example.notifications.ScheduledReminder
+import com.example.ui.notifications.notificationsSettingsSection
 import com.example.util.DateTimeUtils
+import com.example.widget.WidgetScheduleStore
 
 @Composable
 fun ProfileScreen(
     profile: StudentProfile?,
+    lessons: List<ScheduleLesson>,
+    effectiveGroupName: String,
+    effectiveUniversityName: String,
+    effectiveParityOffset: Int,
+    shareClients: List<SharedClientRecord>,
+    clientMembership: SharedClientRecord?,
+    isShareBusy: Boolean,
+    isViewingSharedSchedule: Boolean,
     isSyncing: Boolean,
     autoSyncMaxEnabled: Boolean,
     lessonsCount: Int,
+    upcomingReminders: List<ScheduledReminder>,
     onSaveAcademicProfile: (university: String, group: String, subgroup: String, maxHandle: String) -> Unit,
     onUpdateSubgroup: (String) -> Unit,
     onOpenMaxConnect: () -> Unit,
     onToggleAutoSyncMax: (Boolean) -> Unit,
     onBackgroundSyncMax: () -> Unit,
+    onUpdateNotificationSettings: (enabled: Boolean?, minutesBefore: Int?, muteWeekends: Boolean?) -> Unit,
+    onSendTestNotification: () -> Unit,
     onClearSchedule: () -> Unit,
     onUpdateThemeMode: (ThemeMode) -> Unit,
+    onEnableShare: (rotateKey: Boolean) -> Unit,
+    onDisableShare: () -> Unit,
+    onApproveShareClient: (String) -> Unit,
+    onRemoveShareClient: (String) -> Unit,
+    onConnectByShareKey: (String) -> Unit,
+    onDisconnectShared: () -> Unit,
+    onExportNamedIphoneHtml: (recipientName: String, defaultSubgroup: String) -> Unit,
+    onExportUniversalIphoneHtml: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    var selectedSettingsTab by remember { mutableIntStateOf(0) }
+    val pendingClientsCount = remember(shareClients) {
+        shareClients.count { it.resolvedStatus() == ShareClientStatus.PENDING }
+    }
+    BackHandler(enabled = selectedSettingsTab != 0) {
+        selectedSettingsTab = 0
+    }
+    var permissionGranted by remember {
+        mutableStateOf(ClassReminderManager.hasNotificationPermission(context))
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionGranted = granted
+    }
     var showClearScheduleConfirm by remember { mutableStateOf(false) }
     var university by remember { mutableStateOf(profile?.universityName.orEmpty()) }
     var group by remember { mutableStateOf(profile?.groupName.orEmpty()) }
     var maxHandle by remember { mutableStateOf(profile?.maxUsername.orEmpty()) }
+    var widgetStyle by remember { mutableStateOf(WidgetScheduleStore.getWidgetStyle(context)) }
     val selectedSubgroupNum = remember(profile?.subgroup) {
         com.example.data.model.ScheduleLesson.normalizeSelectedSubgroup(profile?.subgroup)
+    }
+    val previewNextLesson = remember(lessons, effectiveParityOffset, profile?.subgroup) {
+        WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = lessons,
+            parityOffset = effectiveParityOffset,
+            selectedSubgroup = profile?.subgroup.orEmpty()
+        )
     }
 
     LaunchedEffect(profile?.updatedAt) {
@@ -91,24 +150,71 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Профиль и настройки",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = profile?.email?.takeIf { it.isNotBlank() } ?: "Google-аккаунт подключён",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column {
+                Text(
+                    text = "Настройки",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = profile?.email?.takeIf { it.isNotBlank() } ?: "Google-аккаунт подключён",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_subtabs_row")
+            ) {
+                val shareTabLabel = if (pendingClientsCount > 0) {
+                    "Доступ и iPhone ($pendingClientsCount)"
+                } else {
+                    "Доступ и iPhone"
+                }
+                val tabs = listOf("Основные", shareTabLabel)
+                tabs.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = selectedSettingsTab == idx,
+                        onClick = { selectedSettingsTab = idx },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                        modifier = Modifier.testTag(if (idx == 0) "settings_tab_general" else "settings_tab_sharing")
+                    ) {
+                        Text(label, maxLines = 1)
+                    }
+                }
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        if (selectedSettingsTab == 1) {
+            ShareAndIphoneTab(
+                profile = profile,
+                lessons = lessons,
+                effectiveGroupName = effectiveGroupName,
+                effectiveUniversityName = effectiveUniversityName,
+                effectiveParityOffset = effectiveParityOffset,
+                shareClients = shareClients,
+                clientMembership = clientMembership,
+                isShareBusy = isShareBusy,
+                isViewingSharedSchedule = isViewingSharedSchedule,
+                onEnableShare = onEnableShare,
+                onDisableShare = onDisableShare,
+                onApproveClient = onApproveShareClient,
+                onRemoveClient = onRemoveShareClient,
+                onConnectByKey = onConnectByShareKey,
+                onDisconnectShared = onDisconnectShared,
+                onExportNamedIphoneHtml = onExportNamedIphoneHtml,
+                onExportUniversalIphoneHtml = onExportUniversalIphoneHtml,
+                onShowMessage = onShowMessage
+            )
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Subgroup (п/г) quick filter selector
@@ -129,7 +235,7 @@ fun ProfileScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Пары другой подгруппы будут приглушены в расписании и не появятся в минималистичном виджете.",
+                            text = "Пары другой подгруппы будут приглушены в расписании и полностью скрыты на виджетах рабочего стола.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -348,7 +454,21 @@ fun ProfileScreen(
                 }
             }
 
-            // 3. Appearance & Theme Mode
+            // 3. Home-Screen Widgets Style (Material You vs Liquid Glass)
+            item(key = "widget_style_card") {
+                WidgetStyleSettingsCard(
+                    selectedStyle = widgetStyle,
+                    nextLessonState = previewNextLesson,
+                    onSelectStyle = { newStyle ->
+                        widgetStyle = newStyle
+                        WidgetScheduleStore.setWidgetStyle(context, newStyle)
+                        WidgetScheduleStore.refreshAllWidgets(context)
+                        onShowMessage("Стиль виджетов: ${newStyle.labelRu}")
+                    }
+                )
+            }
+
+            // 4. Appearance & Theme Mode
             item(key = "theme_card") {
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -380,7 +500,21 @@ fun ProfileScreen(
                 }
             }
 
-            // 4. Reset / Clear Schedule
+            // 4. Notification Preferences & Queue (moved from separate tab)
+            notificationsSettingsSection(
+                profile = profile,
+                upcomingReminders = upcomingReminders,
+                permissionGranted = permissionGranted,
+                onRequestPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onUpdateSettings = onUpdateNotificationSettings,
+                onSendTestNotification = onSendTestNotification
+            )
+
+            // 5. Reset / Clear Schedule
             item(key = "clear_schedule_card") {
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -452,6 +586,7 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(12.dp))
             }
+        }
         }
     }
 

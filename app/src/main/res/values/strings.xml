@@ -2,8 +2,7 @@
     <string name="app_name">ВУЗ Таймлайн</string>
     <string name="nav_schedule">Расписание</string>
     <string name="nav_max">MAX</string>
-    <string name="nav_notifications">Уведомления</string>
-    <string name="nav_profile">Профиль</string>
+    <string name="nav_profile">Настройки</string>
     <string name="auth_title">ВУЗ Таймлайн</string>
     <string name="auth_subtitle">Компактное расписание пар, уведомления и автозагрузка недели из MAX с синхронизацией в облаке</string>
     <string name="auth_sign_in_google">Войти через Google</string>

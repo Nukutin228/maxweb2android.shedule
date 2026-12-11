@@ -19,6 +19,18 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidShareKey(key) {
+      return key is string && key.size() >= 6 && key.size() <= 16 && key.matches('^[A-Z0-9]{6,16}$');
+    }
+
+    function isValidWebToken(token) {
+      return token is string && token.size() >= 24 && token.size() <= 64 && token.matches('^[a-zA-Z0-9]{24,64}$');
+    }
+
+    function isValidWebClientId(id) {
+      return id is string && id.size() >= 20 && id.size() <= 64 && id.matches('^web_[a-zA-Z0-9]{16,60}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -29,6 +41,14 @@ service cloud.firestore {
 
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
+    }
+
+    function isApprovedShareClient(hostUserId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(request.auth.uid)).data.status == 'APPROVED' &&
+             exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+             get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true;
     }
 
     // --- Entity Validation Blueprints ---
@@ -49,6 +69,10 @@ service cloud.firestore {
              data.muteWeekends is bool &&
              data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
              data.onboardingCompleted is bool &&
+             (!('shareKey' in data) || (data.shareKey is string && (data.shareKey.size() == 0 || isValidShareKey(data.shareKey)))) &&
+             (!('linkedHostUserId' in data) || (data.linkedHostUserId is string && (data.linkedHostUserId.size() == 0 || isValidId(data.linkedHostUserId)))) &&
+             (!('linkedHostName' in data) || (data.linkedHostName is string && data.linkedHostName.size() <= 120)) &&
+             (!('linkedShareKey' in data) || (data.linkedShareKey is string && (data.linkedShareKey.size() == 0 || isValidShareKey(data.linkedShareKey)))) &&
              (!('lastSyncedAt' in data) || data.lastSyncedAt == null || isValidTimestamp(data.lastSyncedAt)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -58,6 +82,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
              data.lessonType in ['LECTURE', 'PRACTICE', 'LAB', 'SEMINAR', 'EXAM', 'OTHER'] &&
+             (!('customLessonType' in data) || (data.customLessonType is string && data.customLessonType.size() <= 40)) &&
              data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 7 &&
              data.specificDate is string && data.specificDate.size() <= 10 &&
              (data.specificDate.size() == 0 || data.specificDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
@@ -101,6 +126,74 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidShareDirectoryEntry(data, keyParam) {
+      return data.shareKey is string && data.shareKey == keyParam && isValidShareKey(data.shareKey) &&
+             data.hostUserId is string && isValidId(data.hostUserId) &&
+             data.hostDisplayName is string && data.hostDisplayName.size() <= 100 &&
+             data.groupName is string && data.groupName.size() <= 60 &&
+             data.universityName is string && data.universityName.size() <= 150 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidScheduleShareHostMeta(data, hostUserId) {
+      return data.hostUserId is string && data.hostUserId == hostUserId &&
+             data.shareKey is string && isValidShareKey(data.shareKey) &&
+             data.hostDisplayName is string && data.hostDisplayName.size() <= 100 &&
+             data.universityName is string && data.universityName.size() <= 150 &&
+             data.groupName is string && data.groupName.size() <= 60 &&
+             data.weekParityOffset is int && data.weekParityOffset >= 0 && data.weekParityOffset <= 1 &&
+             data.active is bool &&
+             (!('lastSyncedAt' in data) || data.lastSyncedAt == null || isValidTimestamp(data.lastSyncedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShareClientRecord(data, hostUserId, clientUserId) {
+      return data.hostUserId is string && data.hostUserId == hostUserId &&
+             data.clientUserId is string && data.clientUserId == clientUserId &&
+             data.shareKey is string && isValidShareKey(data.shareKey) &&
+             data.clientDisplayName is string && data.clientDisplayName.size() <= 100 &&
+             data.clientEmail is string && data.clientEmail.size() <= 150 &&
+             (!('clientType' in data) || (data.clientType is string && data.clientType in ['ANDROID', 'IPHONE_HTML'])) &&
+             (!('webToken' in data) || (data.webToken is string && (data.webToken.size() == 0 || isValidWebToken(data.webToken)))) &&
+             data.status in ['PENDING', 'APPROVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedScheduleSnapshot(data, hostUserId) {
+      return data.hostUserId is string && data.hostUserId == hostUserId &&
+             data.groupName is string && data.groupName.size() <= 60 &&
+             data.universityName is string && data.universityName.size() <= 150 &&
+             data.weekParityOffset is int && data.weekParityOffset >= 0 && data.weekParityOffset <= 1 &&
+             data.lessons is list && data.lessons.size() <= 200 &&
+             (data.lessons.size() == 0 || data.lessons[0] is map) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWebFeedPrivateConfig(data, hostUserId) {
+      return data.hostUserId is string && data.hostUserId == hostUserId &&
+             data.webFeedSecret is string && isValidWebToken(data.webFeedSecret) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWebShareAccessRecord(data, hostUserId, webTokenParam) {
+      return data.hostUserId is string && data.hostUserId == hostUserId &&
+             data.clientId is string && isValidWebClientId(data.clientId) &&
+             data.webToken is string && data.webToken == webTokenParam && isValidWebToken(data.webToken) &&
+             data.shareKey is string && isValidShareKey(data.shareKey) &&
+             data.status in ['PENDING', 'APPROVED'] &&
+             data.feedSecret is string &&
+             ((data.status == 'PENDING' && data.feedSecret.size() == 0) ||
+              (data.status == 'APPROVED' && isValidWebToken(data.feedSecret))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -120,7 +213,8 @@ service cloud.firestore {
                          'subgroup', 'maxUsername', 'scheduleSourceUrl', 'scheduleSourceType',
                          'portalUrl', 'weekParityOffset', 'reminderMinutesBefore',
                          'notificationsEnabled', 'muteWeekends', 'themeMode',
-                         'onboardingCompleted', 'lastSyncedAt', 'createdAt', 'updatedAt'
+                         'onboardingCompleted', 'shareKey', 'linkedHostUserId',
+                         'linkedHostName', 'linkedShareKey', 'lastSyncedAt', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidStudentProfile(incoming(), userId);
 
@@ -133,8 +227,9 @@ service cloud.firestore {
                          'displayName', 'email', 'universityName', 'groupName', 'subgroup',
                          'maxUsername', 'scheduleSourceUrl', 'scheduleSourceType', 'portalUrl',
                          'weekParityOffset', 'reminderMinutesBefore', 'notificationsEnabled',
-                         'muteWeekends', 'themeMode', 'onboardingCompleted', 'lastSyncedAt',
-                         'updatedAt'
+                         'muteWeekends', 'themeMode', 'onboardingCompleted',
+                         'shareKey', 'linkedHostUserId', 'linkedHostName', 'linkedShareKey',
+                         'lastSyncedAt', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -152,7 +247,7 @@ service cloud.firestore {
                            'notes', 'source', 'externalUid', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'title', 'lessonType', 'dayOfWeek', 'specificDate',
+                           'userId', 'title', 'lessonType', 'customLessonType', 'dayOfWeek', 'specificDate',
                            'weekParity', 'startTime', 'endTime', 'room', 'teacher',
                            'notes', 'source', 'externalUid', 'createdAt', 'updatedAt'
                          ]) &&
@@ -165,7 +260,7 @@ service cloud.firestore {
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'title', 'lessonType', 'dayOfWeek', 'specificDate', 'weekParity',
+                           'title', 'lessonType', 'customLessonType', 'dayOfWeek', 'specificDate', 'weekParity',
                            'startTime', 'endTime', 'room', 'teacher', 'notes', 'source',
                            'externalUid', 'updatedAt'
                          ]);
@@ -233,6 +328,289 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deadlineId);
+      }
+    }
+
+    // --- Key-Based Server Schedule Sharing & Live iPhone HTML ---
+    match /shareDirectory/{shareKey} {
+      // Exact key lookup allowed for signed-in Android clients and for active keys via iPhone HTML
+      allow get: if isValidShareKey(shareKey) &&
+                    (isSignedIn() || (resource != null && resource.data.active == true));
+      allow list: if isSignedIn() && existing().hostUserId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidShareKey(shareKey) &&
+                       incoming().hostUserId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'shareKey', 'hostUserId', 'hostDisplayName', 'groupName',
+                         'universityName', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'shareKey', 'hostUserId', 'hostDisplayName', 'groupName',
+                         'universityName', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShareDirectoryEntry(incoming(), shareKey);
+
+      allow update: if isSignedIn() &&
+                       isValidShareKey(shareKey) &&
+                       existing().hostUserId == request.auth.uid &&
+                       isValidShareDirectoryEntry(incoming(), shareKey) &&
+                       incoming().hostUserId == existing().hostUserId &&
+                       incoming().shareKey == existing().shareKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'hostDisplayName', 'groupName', 'universityName', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidShareKey(shareKey) &&
+                       existing().hostUserId == request.auth.uid;
+    }
+
+    match /scheduleShares/{hostUserId} {
+      allow get: if isValidId(hostUserId) && (isOwner(hostUserId) || isApprovedShareClient(hostUserId));
+      allow list: if false;
+
+      allow create: if isOwner(hostUserId) &&
+                       isValidId(hostUserId) &&
+                       incoming().keys().hasAll([
+                         'hostUserId', 'shareKey', 'hostDisplayName', 'universityName',
+                         'groupName', 'weekParityOffset', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUserId', 'shareKey', 'hostDisplayName', 'universityName',
+                         'groupName', 'weekParityOffset', 'active', 'lastSyncedAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidScheduleShareHostMeta(incoming(), hostUserId);
+
+      allow update: if isOwner(hostUserId) &&
+                       isValidId(hostUserId) &&
+                       isValidScheduleShareHostMeta(incoming(), hostUserId) &&
+                       incoming().hostUserId == existing().hostUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'shareKey', 'hostDisplayName', 'universityName', 'groupName',
+                         'weekParityOffset', 'active', 'lastSyncedAt', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(hostUserId) && isValidId(hostUserId);
+
+      // Host-only private configuration storing rotatable webFeedSecret for iPhone HTML
+      match /private/{docId} {
+        allow get: if isOwner(hostUserId) && isValidId(hostUserId) && docId == 'webConfig';
+        allow list: if false;
+
+        allow create: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         docId == 'webConfig' &&
+                         incoming().keys().hasAll(['hostUserId', 'webFeedSecret', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['hostUserId', 'webFeedSecret', 'createdAt', 'updatedAt']) &&
+                         isValidWebFeedPrivateConfig(incoming(), hostUserId);
+
+        allow update: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         docId == 'webConfig' &&
+                         isValidWebFeedPrivateConfig(incoming(), hostUserId) &&
+                         incoming().hostUserId == existing().hostUserId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['webFeedSecret', 'updatedAt']);
+
+        allow delete: if isOwner(hostUserId) && isValidId(hostUserId) && docId == 'webConfig';
+      }
+
+      match /clients/{clientUserId} {
+        allow get: if isValidId(hostUserId) &&
+                      isValidId(clientUserId) &&
+                      (isOwner(hostUserId) || isOwner(clientUserId));
+        allow list: if isOwner(hostUserId) && isValidId(hostUserId);
+
+        allow create: if isValidId(hostUserId) &&
+                         isValidId(clientUserId) &&
+                         incoming().keys().hasAll([
+                           'hostUserId', 'clientUserId', 'shareKey', 'clientDisplayName',
+                           'clientEmail', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'hostUserId', 'clientUserId', 'shareKey', 'clientDisplayName',
+                           'clientEmail', 'clientType', 'webToken', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidShareClientRecord(incoming(), hostUserId, clientUserId) &&
+                         (
+                           // 1) Authenticated Android client requesting join by key
+                           (isOwner(clientUserId) &&
+                            hostUserId != clientUserId &&
+                            incoming().status == 'PENDING' &&
+                            (!('clientType' in incoming()) || incoming().clientType == 'ANDROID') &&
+                            (!('webToken' in incoming()) || incoming().webToken == '') &&
+                            exists(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)) &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.hostUserId == hostUserId &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.active == true &&
+                            exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.shareKey == incoming().shareKey) ||
+
+                           // 2) Host directly creating an approved Named iPhone HTML client on export
+                           (isOwner(hostUserId) &&
+                            isValidWebClientId(clientUserId) &&
+                            'clientType' in incoming() && incoming().clientType == 'IPHONE_HTML' &&
+                            'webToken' in incoming() && isValidWebToken(incoming().webToken) &&
+                            incoming().status == 'APPROVED' &&
+                            incoming().clientEmail == '') ||
+
+                           // 3) Unauthenticated Universal iPhone HTML submitting a PENDING join request atomically with webAccess
+                           (!isSignedIn() &&
+                            isValidWebClientId(clientUserId) &&
+                            'clientType' in incoming() && incoming().clientType == 'IPHONE_HTML' &&
+                            'webToken' in incoming() && isValidWebToken(incoming().webToken) &&
+                            incoming().status == 'PENDING' &&
+                            incoming().clientEmail == '' &&
+                            incoming().clientDisplayName.size() >= 1 &&
+                            exists(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)) &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.hostUserId == hostUserId &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.active == true &&
+                            exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.shareKey == incoming().shareKey &&
+                            existsAfter(/databases/$(database)/documents/scheduleShares/$(hostUserId)/webAccess/$(incoming().webToken)))
+                         );
+
+        allow update: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         isValidId(clientUserId) &&
+                         isValidShareClientRecord(incoming(), hostUserId, clientUserId) &&
+                         incoming().hostUserId == existing().hostUserId &&
+                         incoming().clientUserId == existing().clientUserId &&
+                         incoming().shareKey == existing().shareKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(hostUserId) &&
+                         isValidId(clientUserId) &&
+                         (isOwner(hostUserId) || isOwner(clientUserId));
+      }
+
+      // Per-iPhone-HTML token ticket (enables polling PENDING status and reading active feedSecret)
+      match /webAccess/{webToken} {
+        allow get: if isValidId(hostUserId) &&
+                      isValidWebToken(webToken) &&
+                      (isOwner(hostUserId) ||
+                       (resource != null &&
+                        exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+                        get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true &&
+                        exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(resource.data.clientId))));
+        allow list: if isOwner(hostUserId) && isValidId(hostUserId);
+
+        allow create: if isValidId(hostUserId) &&
+                         isValidWebToken(webToken) &&
+                         incoming().keys().hasAll([
+                           'hostUserId', 'clientId', 'webToken', 'shareKey',
+                           'status', 'feedSecret', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'hostUserId', 'clientId', 'webToken', 'shareKey',
+                           'status', 'feedSecret', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWebShareAccessRecord(incoming(), hostUserId, webToken) &&
+                         (
+                           isOwner(hostUserId) ||
+                           (!isSignedIn() &&
+                            incoming().status == 'PENDING' &&
+                            incoming().feedSecret == '' &&
+                            exists(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)) &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.hostUserId == hostUserId &&
+                            get(/databases/$(database)/documents/shareDirectory/$(incoming().shareKey)).data.active == true &&
+                            exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true &&
+                            get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.shareKey == incoming().shareKey &&
+                            existsAfter(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(incoming().clientId)) &&
+                            getAfter(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(incoming().clientId)).data.status == 'PENDING' &&
+                            getAfter(/databases/$(database)/documents/scheduleShares/$(hostUserId)/clients/$(incoming().clientId)).data.webToken == webToken)
+                         );
+
+        allow update: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         isValidWebToken(webToken) &&
+                         isValidWebShareAccessRecord(incoming(), hostUserId, webToken) &&
+                         incoming().hostUserId == existing().hostUserId &&
+                         incoming().clientId == existing().clientId &&
+                         incoming().webToken == existing().webToken &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'feedSecret', 'shareKey', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(hostUserId) && isValidId(hostUserId) && isValidWebToken(webToken);
+      }
+
+      match /snapshots/{snapshotId} {
+        allow get: if isValidId(hostUserId) &&
+                      snapshotId == 'current' &&
+                      (isOwner(hostUserId) || isApprovedShareClient(hostUserId));
+        allow list: if false;
+
+        allow create: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         snapshotId == 'current' &&
+                         incoming().keys().hasAll([
+                           'hostUserId', 'groupName', 'universityName', 'weekParityOffset',
+                           'lessons', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'hostUserId', 'groupName', 'universityName', 'weekParityOffset',
+                           'lessons', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSharedScheduleSnapshot(incoming(), hostUserId);
+
+        allow update: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         snapshotId == 'current' &&
+                         isValidSharedScheduleSnapshot(incoming(), hostUserId) &&
+                         incoming().hostUserId == existing().hostUserId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'groupName', 'universityName', 'weekParityOffset', 'lessons', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(hostUserId) && isValidId(hostUserId) && snapshotId == 'current';
+      }
+
+      // Rotatable live snapshot readable by active iPhone HTML clients holding the current feedSecret
+      match /webSnapshots/{feedSecret} {
+        allow get: if isValidId(hostUserId) &&
+                      isValidWebToken(feedSecret) &&
+                      (isOwner(hostUserId) ||
+                       (resource != null &&
+                        exists(/databases/$(database)/documents/scheduleShares/$(hostUserId)) &&
+                        get(/databases/$(database)/documents/scheduleShares/$(hostUserId)).data.active == true));
+        allow list: if false;
+
+        allow create: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         isValidWebToken(feedSecret) &&
+                         incoming().keys().hasAll([
+                           'hostUserId', 'groupName', 'universityName', 'weekParityOffset',
+                           'lessons', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'hostUserId', 'groupName', 'universityName', 'weekParityOffset',
+                           'lessons', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSharedScheduleSnapshot(incoming(), hostUserId);
+
+        allow update: if isOwner(hostUserId) &&
+                         isValidId(hostUserId) &&
+                         isValidWebToken(feedSecret) &&
+                         isValidSharedScheduleSnapshot(incoming(), hostUserId) &&
+                         incoming().hostUserId == existing().hostUserId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'groupName', 'universityName', 'weekParityOffset', 'lessons', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(hostUserId) && isValidId(hostUserId) && isValidWebToken(feedSecret);
       }
     }
   }

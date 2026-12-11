@@ -7,4 +7,106 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Material 3 Light Widget Palette (fallback for API < 31) -->
+    <color name="widget_card_bg">#F7F9FF</color>
+    <color name="widget_card_border">#D8E2F3</color>
+    <color name="widget_row_bg">#EEF2FA</color>
+    <color name="widget_row_active_bg">#D8E2FF</color>
+    <color name="widget_row_active_border">#3B62B4</color>
+    <color name="widget_row_dimmed_bg">#F2F4F8</color>
+    <color name="widget_row_dimmed_border">#E1E5EE</color>
+
+    <color name="widget_pill_bg">#E2E8F5</color>
+    <color name="widget_on_pill">#1D273B</color>
+    <color name="widget_pill_active_bg">#2B5BB5</color>
+    <color name="widget_on_pill_active">#FFFFFF</color>
+
+    <color name="widget_capsule_tomorrow_bg">#EBE2FF</color>
+    <color name="widget_capsule_tomorrow_border">#8A73BA</color>
+    <color name="widget_on_capsule_tomorrow">#2D1C52</color>
+
+    <color name="widget_countdown_next_bg">#D6E4FF</color>
+    <color name="widget_countdown_next_border">#7AA5F2</color>
+    <color name="widget_on_countdown_next">#0B2A66</color>
+
+    <color name="widget_countdown_live_bg">#D1F4E2</color>
+    <color name="widget_countdown_live_border">#45B183</color>
+    <color name="widget_on_countdown_live">#073B24</color>
+
+    <color name="widget_text_primary">#181C24</color>
+    <color name="widget_text_secondary">#434957</color>
+    <color name="widget_text_muted">#697080</color>
+    <color name="widget_text_accent">#2B5BB5</color>
+    <color name="widget_text_dimmed">#818999</color>
+    <color name="widget_text_dimmed_secondary">#98A0B0</color>
+
+    <color name="widget_badge_lecture_bg">#2B5BB5</color>
+    <color name="widget_on_badge_lecture">#FFFFFF</color>
+    <color name="widget_badge_practice_bg">#346B5C</color>
+    <color name="widget_on_badge_practice">#FFFFFF</color>
+    <color name="widget_badge_lab_bg">#6D548E</color>
+    <color name="widget_on_badge_lab">#FFFFFF</color>
+    <color name="widget_badge_other_bg">#556279</color>
+    <color name="widget_on_badge_other">#FFFFFF</color>
+
+    <!-- Liquid Glass Widget Palette (pure colorless smoked crystal glass, zero blue tint) -->
+    <color name="widget_glass_card_bg">#6B121215</color>
+    <color name="widget_glass_card_border">#8CFFFFFF</color>
+    <color name="widget_glass_row_bg">#18FFFFFF</color>
+    <color name="widget_glass_row_border">#33FFFFFF</color>
+    <color name="widget_glass_row_active_bg">#33FFFFFF</color>
+    <color name="widget_glass_row_active_border">#8AFFFFFF</color>
+
+    <color name="widget_glass_pill_bg">#1EFFFFFF</color>
+    <color name="widget_glass_pill_border">#48FFFFFF</color>
+    <color name="widget_glass_on_pill">#FFFFFF</color>
+    <color name="widget_glass_pill_active_bg">#3DFFFFFF</color>
+    <color name="widget_glass_pill_active_border">#A8FFFFFF</color>
+    <color name="widget_glass_on_pill_active">#FFFFFF</color>
+
+    <color name="widget_glass_capsule_tomorrow_bg">#24FFFFFF</color>
+    <color name="widget_glass_capsule_tomorrow_border">#6EFFFFFF</color>
+    <color name="widget_glass_on_capsule_tomorrow">#F2F3F5</color>
+
+    <color name="widget_glass_countdown_next_bg">#26FFFFFF</color>
+    <color name="widget_glass_countdown_next_border">#7AFFFFFF</color>
+    <color name="widget_glass_on_countdown_next">#FFFFFF</color>
+
+    <color name="widget_glass_countdown_live_bg">#3DFFFFFF</color>
+    <color name="widget_glass_countdown_live_border">#B8FFFFFF</color>
+    <color name="widget_glass_on_countdown_live">#FFFFFF</color>
+
+    <color name="widget_glass_text_primary">#FFFFFF</color>
+    <color name="widget_glass_text_secondary">#DFE2E6</color>
+    <color name="widget_glass_text_muted">#AEB3BA</color>
+    <color name="widget_glass_text_accent">#F2F4F7</color>
+
+    <color name="widget_glass_badge_lecture_bg">#2BFFFFFF</color>
+    <color name="widget_glass_badge_lecture_border">#75FFFFFF</color>
+    <color name="widget_glass_on_badge_lecture">#FFFFFF</color>
+
+    <color name="widget_glass_badge_practice_bg">#26FFFFFF</color>
+    <color name="widget_glass_badge_practice_border">#6BFFFFFF</color>
+    <color name="widget_glass_on_badge_practice">#FFFFFF</color>
+
+    <color name="widget_glass_badge_lab_bg">#30FFFFFF</color>
+    <color name="widget_glass_badge_lab_border">#7DFFFFFF</color>
+    <color name="widget_glass_on_badge_lab">#FFFFFF</color>
+
+    <color name="widget_toggle_track_bg">#FBFBFF</color>
+    <color name="widget_toggle_track_border">#D2DCEB</color>
+    <color name="widget_timeline_dot">#2B5BB5</color>
+    <color name="widget_timeline_line">#9BB4E3</color>
+    <color name="widget_timeline_dot_live">#268E64</color>
+    <color name="widget_timeline_line_live">#7AC9A8</color>
+
+    <color name="widget_glass_badge_other_bg">#24FFFFFF</color>
+    <color name="widget_glass_badge_other_border">#66FFFFFF</color>
+    <color name="widget_glass_on_badge_other">#FFFFFF</color>
+
+    <color name="widget_glass_toggle_track_bg">#18FFFFFF</color>
+    <color name="widget_glass_toggle_track_border">#52FFFFFF</color>
+    <color name="widget_glass_timeline_dot">#FFFFFFFF</color>
+    <color name="widget_glass_timeline_line">#70FFFFFF</color>
 </resources>
