@@ -1686,9 +1686,11 @@ fun MaxImportPreviewDialog(
                                             color = accent
                                         )
                                         Text(
-                                            text = lesson.resolvedType().shortRu,
+                                            text = lesson.resolvedTypeLabel(),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(

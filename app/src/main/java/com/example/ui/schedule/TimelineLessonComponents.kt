@@ -7,16 +7,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -62,24 +62,44 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.LessonType
 import com.example.data.model.ScheduleLesson
 import com.example.data.model.StudentDeadline
-import com.example.ui.theme.AccentExam
-import com.example.ui.theme.AccentLab
-import com.example.ui.theme.AccentLecture
-import com.example.ui.theme.AccentOther
-import com.example.ui.theme.AccentPractice
-import com.example.ui.theme.AccentSeminar
 import com.example.util.DateTimeUtils
+import com.example.widget.WidgetNextLessonState
+import com.example.widget.WidgetScheduleStore
 
+/**
+ * Dynamic Material You accent for lesson types — strictly harmonized with the system primary
+ * palette instead of static hardcoded blues/greens.
+ */
+@Composable
 fun lessonAccentColor(type: LessonType): Color = when (type) {
-    LessonType.LECTURE -> AccentLecture
-    LessonType.PRACTICE -> AccentPractice
-    LessonType.LAB -> AccentLab
-    LessonType.SEMINAR -> AccentSeminar
-    LessonType.EXAM -> AccentExam
-    LessonType.OTHER -> AccentOther
+    LessonType.LECTURE -> MaterialTheme.colorScheme.primary
+    LessonType.PRACTICE -> MaterialTheme.colorScheme.primary
+    LessonType.LAB -> MaterialTheme.colorScheme.tertiary
+    LessonType.SEMINAR -> MaterialTheme.colorScheme.secondary
+    LessonType.EXAM -> MaterialTheme.colorScheme.error
+    LessonType.OTHER -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+private fun lessonTypePillColors(
+    type: LessonType,
+    isOtherSubgroup: Boolean
+): Pair<Color, Color> {
+    if (isOtherSubgroup) {
+        return MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    return when (type) {
+        LessonType.LECTURE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+        LessonType.PRACTICE -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.onSecondary
+        LessonType.LAB -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.onTertiary
+        LessonType.SEMINAR -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.onSecondary
+        LessonType.EXAM -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.onError
+        LessonType.OTHER -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    }
 }
 
 @Composable
@@ -87,7 +107,7 @@ internal fun WebViewSyncProgressBanner(
     statusText: String?
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = Modifier
@@ -131,215 +151,287 @@ internal fun WebViewSyncProgressBanner(
     }
 }
 
+/**
+ * Hero Status Card (Block 1):
+ * Bold countdown headline («ДО КОНЦА: HH:MM» / «ДО НАЧАЛА: HH:MM» / «ЗАНЯТИЙ НЕТ»)
+ * followed by a 2-line preview: continuous-marquee discipline title + room & full lesson type badge.
+ */
 @Composable
-internal fun LiveStatusBanner(
-    lessons: List<ScheduleLesson>,
+internal fun HeroScheduleStatusCard(
+    isViewingToday: Boolean,
+    isPastDay: Boolean,
+    dayLessons: List<ScheduleLesson>,
+    nextState: WidgetNextLessonState?,
     nowMinutes: Int,
-    nowClock: String
+    hasAnyLessonsOverall: Boolean,
+    selectedSubgroup: String,
+    onLessonClick: (ScheduleLesson) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val active = lessons.firstOrNull {
-        nowMinutes in DateTimeUtils.parseMinutesOfDay(it.startTime) until DateTimeUtils.parseMinutesOfDay(it.endTime)
+    val activeDayLessons = remember(dayLessons, selectedSubgroup) {
+        dayLessons.filterNot { it.isOtherSubgroupFor(selectedSubgroup) }.ifEmpty { dayLessons }
     }
-    val next = lessons.firstOrNull { DateTimeUtils.parseMinutesOfDay(it.startTime) > nowMinutes }
 
-    if (active == null && next == null) return
+    val heroLesson: ScheduleLesson?
+    val headlineText: String
+    val roomPrefix: String
+    val isOngoing: Boolean
 
+    when {
+        isViewingToday && nextState != null && nextState.daysUntil == 0 -> {
+            heroLesson = nextState.lesson
+            headlineText = nextState.countdownText.uppercase()
+            roomPrefix = ""
+            isOngoing = nextState.isOngoing
+        }
+        isViewingToday && nextState != null -> {
+            heroLesson = nextState.lesson
+            headlineText = nextState.countdownText.uppercase()
+            val dayCue = if (nextState.isTomorrow) {
+                "Завтра"
+            } else {
+                DateTimeUtils.shortDayName(heroLesson.dayOfWeek.toInt())
+            }
+            roomPrefix = "$dayCue • ${heroLesson.startTime} • "
+            isOngoing = false
+        }
+        !isViewingToday && activeDayLessons.isNotEmpty() -> {
+            heroLesson = if (nextState != null && activeDayLessons.any { it.id.isNotBlank() && it.id == nextState.lesson.id }) {
+                nextState.lesson
+            } else {
+                activeDayLessons.first()
+            }
+            headlineText = when {
+                isPastDay -> "ЗАНЯТИЯ ЗАВЕРШЕНЫ"
+                nextState != null && nextState.lesson.id == heroLesson.id -> nextState.countdownText.uppercase()
+                else -> "ПЕРВАЯ ПАРА В ${heroLesson.startTime}"
+            }
+            roomPrefix = ""
+            isOngoing = false
+        }
+        else -> {
+            heroLesson = null
+            headlineText = if (hasAnyLessonsOverall) "ЗАНЯТИЙ НЕТ" else "НЕТ ДАННЫХ"
+            roomPrefix = ""
+            isOngoing = false
+        }
+    }
+
+    val ongoingProgress = if (isOngoing && heroLesson != null) {
+        val s = DateTimeUtils.parseMinutesOfDay(heroLesson.startTime)
+        val e = DateTimeUtils.parseMinutesOfDay(heroLesson.endTime)
+        val total = (e - s).coerceAtLeast(1)
+        ((nowMinutes - s).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+
+    val cardBg by animateColorAsState(
+        targetValue = if (isOngoing) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(220),
+        label = "hero_card_bg"
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (isOngoing) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(220),
+        label = "hero_card_border"
+    )
+    val headlineColor = if (isOngoing) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subTextColor = if (isOngoing) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val shape = RoundedCornerShape(18.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = shape,
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(
+                if (heroLesson != null) {
+                    Modifier.clickable { onLessonClick(heroLesson) }
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("hero_status_card")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (active != null) {
-                val startMin = DateTimeUtils.parseMinutesOfDay(active.startTime)
-                val endMin = DateTimeUtils.parseMinutesOfDay(active.endTime)
-                val total = (endMin - startMin).coerceAtLeast(1)
-                val progress = ((nowMinutes - startMin).toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                val remaining = (endMin - nowMinutes).coerceAtLeast(1)
+            Text(
+                text = headlineText,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.3).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = headlineColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Text(
-                            text = "ИДЁТ ПАРА • $nowClock",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = "ещё ${DateTimeUtils.formatDurationRu(remaining)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
+            if (heroLesson != null) {
+                // Line 1: Duplicated discipline title with continuous horizontal marquee when overflowing
                 Text(
-                    text = active.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val activeLoc = active.formattedLocation()
-                if (activeLoc.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "$activeLoc • до ${active.endTime}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                val animatedProgress by animateFloatAsState(
-                    targetValue = progress,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessLow
+                    text = heroLesson.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold
                     ),
-                    label = "live_lesson_progress"
-                )
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
+                    color = headlineColor,
+                    maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                        .basicMarquee(iterations = Int.MAX_VALUE)
                 )
-            } else if (next != null) {
-                val minsUntil = (DateTimeUtils.parseMinutesOfDay(next.startTime) - nowMinutes).coerceAtLeast(1)
+
+                // Line 2: Pin + Auditorium + Full Lesson Type Pill
+                val type = heroLesson.resolvedType()
+                val (typePillBg, typePillFg) = lessonTypePillColors(type, isOtherSubgroup = false)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "СЛЕДУЮЩАЯ • ${next.startTime}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = "через ${DateTimeUtils.formatDurationRu(minsUntil)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = next.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val nextLoc = next.formattedLocation()
-                if (nextLoc.isNotBlank()) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.LocationOn,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = subTextColor,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = nextLoc,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "$roomPrefix${WidgetScheduleStore.formatLocationForWidget(heroLesson)}",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = subTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = typePillBg
+                    ) {
+                        Text(
+                            text = heroLesson.resolvedTypeLabel(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = typePillFg,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
+
+                if (ongoingProgress != null) {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = ongoingProgress,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessLow
+                        ),
+                        label = "hero_live_progress"
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        strokeCap = StrokeCap.Round
+                    )
+                }
+            } else {
+                Text(
+                    text = if (hasAnyLessonsOverall) {
+                        "На этот день пары не запланированы"
+                    } else {
+                        "Загрузите расписание из MAX или добавьте пару вручную"
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = subTextColor,
+                    maxLines = 2
+                )
             }
         }
     }
 }
 
+/**
+ * Minimal current-time hairline indicator between lessons (no "перерыв" label).
+ */
 @Composable
-internal fun NowDividerLine(clockLabel: String, breakMinutes: Int) {
+internal fun NowDividerLine(clockLabel: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp),
+            .padding(vertical = 2.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = clockLabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.width(46.dp),
-            textAlign = TextAlign.End
-        )
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(7.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
         )
+        Text(
+            text = clockLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.primary
+        )
         HorizontalDivider(
             modifier = Modifier.weight(1f),
-            thickness = 1.5.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
         )
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-        ) {
-            Text(
-                text = "перерыв ${DateTimeUtils.formatDurationRu(breakMinutes)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-        }
     }
 }
 
+/**
+ * Clean numbered lesson row inside subtle Material You frame (matching widget & screenshot):
+ * - Left: Bold lesson index (1, 2, 3...)
+ * - Center: Continuous-marquee discipline title + room / subgroup / deadline / full type pill (+ teacher/notes)
+ * - Right: Compact time range («13:50–15:20») + optional inline countdown pill
+ * - Muted framing for past lessons, highlighted primaryContainer frame for active lesson
+ */
 @Composable
 internal fun TimelineLessonRow(
     lesson: ScheduleLesson,
@@ -348,14 +440,18 @@ internal fun TimelineLessonRow(
     isPast: Boolean,
     isOtherSubgroup: Boolean,
     pendingDeadlinesCount: Int,
+    inlineCountdownText: String? = null,
+    isCountdownOngoing: Boolean = false,
+    ongoingProgress: Float? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val type = lesson.resolvedType()
-    val accent = if (isOtherSubgroup) MaterialTheme.colorScheme.outline else lessonAccentColor(type)
+    val (typePillBg, typePillFg) = lessonTypePillColors(type, isOtherSubgroup)
+
     val targetAlpha = when {
-        isOtherSubgroup -> 0.46f
-        isPast -> 0.60f
+        isOtherSubgroup -> 0.42f
+        isPast -> 0.50f
         else -> 1f
     }
     val rowAlpha by animateFloatAsState(
@@ -363,30 +459,32 @@ internal fun TimelineLessonRow(
         animationSpec = tween(durationMillis = 220),
         label = "lesson_row_alpha"
     )
-    val lessonSubgroup = lesson.extractSubgroupNumber()
-    val cardColor by animateColorAsState(
+
+    val rowContainerColor by animateColorAsState(
         targetValue = when {
-            isOtherSubgroup -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-            isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-            else -> MaterialTheme.colorScheme.surface
+            isCurrent && !isOtherSubgroup -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            isOtherSubgroup -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
         },
         animationSpec = tween(durationMillis = 220),
-        label = "lesson_card_bg"
+        label = "lesson_row_bg"
     )
-    val borderColor by animateColorAsState(
+    val rowBorderColor by animateColorAsState(
         targetValue = when {
-            isOtherSubgroup -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            isCurrent -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+            isCurrent && !isOtherSubgroup -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            isOtherSubgroup -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            isPast -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
         },
         animationSpec = tween(durationMillis = 220),
-        label = "lesson_card_border"
+        label = "lesson_row_border"
     )
+    val rowBorderWidth = if (isCurrent && !isOtherSubgroup) 1.2.dp else 1.dp
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.978f else 1f,
+        targetValue = if (isPressed) 0.984f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -394,209 +492,173 @@ internal fun TimelineLessonRow(
         label = "lesson_card_press_scale"
     )
 
-    Row(
+    val lessonSubgroup = lesson.extractSubgroupNumber()
+    val displayLocation = remember(lesson.room) {
+        WidgetScheduleStore.formatLocationForWidget(lesson)
+    }
+
+    val rowShape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = rowShape,
+        color = rowContainerColor,
+        border = BorderStroke(rowBorderWidth, rowBorderColor),
         modifier = modifier
             .fillMaxWidth()
             .alpha(rowAlpha)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(rowShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = onClick
+            )
             .testTag(
                 if (isOtherSubgroup) "lesson_card_dimmed_${lesson.id.ifBlank { lessonNumber }}"
                 else "lesson_card_${lesson.id.ifBlank { lessonNumber }}"
-            ),
-        verticalAlignment = Alignment.Top
+            )
     ) {
-        // Left Time Column
         Column(
             modifier = Modifier
-                .width(50.dp)
-                .padding(top = 10.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            Text(
-                text = lesson.startTime,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (isCurrent && !isOtherSubgroup) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            )
-            Text(
-                text = lesson.endTime,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = "$lessonNumber",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        // Main Lesson Card with spring press feedback
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = cardColor,
-            border = BorderStroke(
-                width = if (isCurrent && !isOtherSubgroup) 1.5.dp else 1.dp,
-                color = borderColor
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    onClick = onClick
-                )
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Full-height semantic left accent pill
-                Box(
-                    modifier = Modifier
-                        .padding(start = 5.dp, top = 10.dp, bottom = 10.dp)
-                        .width(4.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(accent)
+                // Left: Lesson index number (1, 2, 3...)
+                Text(
+                    text = lessonNumber.toString(),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = when {
+                        isCurrent && !isOtherSubgroup -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(20.dp)
                 )
 
+                Spacer(Modifier.width(8.dp))
+
+                // Center: Discipline (with true horizontal continuous marquee!) + Room & Type badges
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Row 1: Type pill + Subgroup pill + Location pill
+                    Text(
+                        text = lesson.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (isCurrent && !isOtherSubgroup) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE)
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = displayLocation,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (lessonSubgroup != null) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = accent.copy(alpha = 0.14f)
+                                shape = RoundedCornerShape(7.dp),
+                                color = if (isOtherSubgroup) {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+                                }
                             ) {
                                 Text(
-                                    text = lesson.resolvedTypeShortRu(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = accent,
+                                    text = if (isOtherSubgroup) "Др. п/г $lessonSubgroup" else "п/г $lessonSubgroup",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (isOtherSubgroup) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
-                            }
-
-                            if (isOtherSubgroup && lessonSubgroup != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Text(
-                                        text = "Другая п/г ($lessonSubgroup)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            } else if (lessonSubgroup != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                ) {
-                                    Text(
-                                        text = "п/г $lessonSubgroup",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            if (pendingDeadlinesCount > 0) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer
-                                ) {
-                                    Text(
-                                        text = "Дедлайн: $pendingDeadlinesCount",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
                             }
                         }
 
-                        val displayLocation = lesson.formattedLocation()
-                        if (displayLocation.isNotBlank()) {
+                        if (pendingDeadlinesCount > 0) {
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                color = MaterialTheme.colorScheme.errorContainer
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.LocationOn,
-                                        contentDescription = null,
-                                        tint = if (isOtherSubgroup) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = displayLocation,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "Дедлайн: $pendingDeadlinesCount",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = typePillBg
+                        ) {
+                            Text(
+                                text = lesson.resolvedTypeLabel(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = typePillFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
                         }
                     }
 
-                    // Row 2: Subject title
-                    Text(
-                        text = lesson.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    // Row 3: Teacher / Notes
                     val secondaryText = lesson.teacher.ifBlank { lesson.notes }
                     if (secondaryText.isNotBlank()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = if (lesson.teacher.isNotBlank()) {
@@ -605,19 +667,96 @@ internal fun TimelineLessonRow(
                                     Icons.Outlined.Notes
                                 },
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = secondaryText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
+
+                Spacer(Modifier.width(8.dp))
+
+                // Right: Compact time range («13:50–15:20») + optional inline countdown pill
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "${lesson.startTime}–${lesson.endTime}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = when {
+                            isCurrent && !isOtherSubgroup -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
+
+                    if (!inlineCountdownText.isNullOrBlank() && !isOtherSubgroup) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("inline_countdown_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isCountdownOngoing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.5.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onPrimary)
+                                    )
+                                }
+                                Text(
+                                    text = inlineCountdownText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isCurrent && !isOtherSubgroup && ongoingProgress != null) {
+                val animatedProgress by animateFloatAsState(
+                    targetValue = ongoingProgress.coerceIn(0f, 1f),
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessLow
+                    ),
+                    label = "lesson_inline_live_progress"
+                )
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 28.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    strokeCap = StrokeCap.Round
+                )
             }
         }
     }
@@ -634,13 +773,13 @@ internal fun EmptyDayView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(horizontal = 16.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -648,25 +787,25 @@ internal fun EmptyDayView(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 26.dp)
+                    .padding(horizontal = 22.dp, vertical = 28.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.CalendarToday,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
                 Text(
                     text = if (hasAnyLessonsOverall) "Свободный день" else "Расписание ещё не загружено",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
@@ -691,7 +830,7 @@ internal fun EmptyDayView(
 
                     Button(
                         onClick = onOpenMaxBot,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -704,7 +843,7 @@ internal fun EmptyDayView(
 
                     OutlinedButton(
                         onClick = onAddLesson,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -730,7 +869,7 @@ internal fun LessonDetailSheetContent(
     onDelete: () -> Unit
 ) {
     val type = lesson.resolvedType()
-    val accent = lessonAccentColor(type)
+    val (typePillBg, typePillFg) = lessonTypePillColors(type, isOtherSubgroup)
     val subgroupNum = lesson.extractSubgroupNumber()
 
     Column(
@@ -746,12 +885,12 @@ internal fun LessonDetailSheetContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = accent.copy(alpha = 0.14f)
+                color = typePillBg
             ) {
                 Text(
                     text = lesson.resolvedTypeLabel(),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = accent,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = typePillFg,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -786,7 +925,7 @@ internal fun LessonDetailSheetContent(
 
         DetailMetaRow(
             icon = Icons.Outlined.AccessTime,
-            text = "${DateTimeUtils.fullDayName(lesson.dayOfWeek.toInt())}, ${lesson.startTime} – ${lesson.endTime}" +
+            text = "${DateTimeUtils.fullDayName(lesson.dayOfWeek.toInt())}, ${lesson.startTime} — ${lesson.endTime}" +
                 if (lesson.specificDate.isNotBlank()) " (${lesson.specificDate})" else ""
         )
         val displayLocation = lesson.formattedLocation()
@@ -890,7 +1029,7 @@ private fun DetailMetaRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp)
         )
         Text(

@@ -8,10 +8,11 @@ import androidx.annotation.DrawableRes
 import com.example.R
 import com.example.data.model.LessonType
 import com.example.data.model.ScheduleLesson
-import com.example.data.model.WidgetThemeStyle
+import com.example.data.model.WidgetScrollMode
 import com.example.util.DateTimeUtils
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 data class WidgetScheduleCache(
     val lessons: List<ScheduleLesson>,
@@ -37,8 +38,18 @@ object WidgetScheduleStore {
     private const val KEY_PARITY_OFFSET = "parity_offset"
     private const val KEY_SELECTED_SUBGROUP = "selected_subgroup"
     private const val KEY_UPDATED_AT = "updated_at_millis"
-    private const val KEY_WIDGET_STYLE = "widget_theme_style"
+    private const val KEY_WIDGET_SCROLL_MODE = "widget_scroll_mode"
     private const val KEY_DAY_OFFSET_PREFIX = "large_widget_day_offset_"
+    private const val KEY_STACK_NONCE_PREFIX = "large_widget_stack_nonce_"
+    private const val KEY_FEED_INIT_AT_PREFIX = "large_widget_feed_init_at_"
+
+    val FEED_DAY_OFFSETS: List<Int> = listOf(-2, -1, 0, 1, 2, 3, 4, 5, 6)
+    const val MIN_DAY_OFFSET = -2
+    const val MAX_DAY_OFFSET = 6
+    const val MIN_BUTTONS_DAY_OFFSET = -7
+    const val MAX_BUTTONS_DAY_OFFSET = 14
+    const val TODAY_FEED_INDEX = 2
+    val STACK_DAYS_COUNT: Int = FEED_DAY_OFFSETS.size
 
     fun saveCache(
         context: Context,
@@ -122,30 +133,92 @@ object WidgetScheduleStore {
         )
     }
 
-    fun getWidgetStyle(context: Context): WidgetThemeStyle {
+    fun getWidgetScrollMode(context: Context): WidgetScrollMode {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return WidgetThemeStyle.fromRaw(prefs.getString(KEY_WIDGET_STYLE, null))
+        return WidgetScrollMode.fromRaw(prefs.getString(KEY_WIDGET_SCROLL_MODE, null))
     }
 
-    fun setWidgetStyle(context: Context, style: WidgetThemeStyle) {
+    fun setWidgetScrollMode(context: Context, mode: WidgetScrollMode) {
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_WIDGET_STYLE, style.name)
+            .putString(KEY_WIDGET_SCROLL_MODE, mode.name)
             .apply()
+    }
+
+    fun dayOffsetForFeedIndex(feedIndex: Int): Int =
+        FEED_DAY_OFFSETS[feedIndex.coerceIn(0, FEED_DAY_OFFSETS.lastIndex)]
+
+    fun feedIndexForDayOffset(dayOffset: Int): Int {
+        val clamped = dayOffset.coerceIn(MIN_DAY_OFFSET, MAX_DAY_OFFSET)
+        val idx = FEED_DAY_OFFSETS.indexOf(clamped)
+        return if (idx >= 0) idx else TODAY_FEED_INDEX
+    }
+
+    fun relativeDayButtonLabel(dayOffset: Int): String = when (dayOffset) {
+        -2 -> "Позавчера"
+        -1 -> "Вчера"
+        0 -> "Сегодня"
+        1 -> "Завтра"
+        2 -> "Послезавтра"
+        else -> {
+            val n = abs(dayOffset)
+            val mod100 = n % 100
+            val mod10 = n % 10
+            val noun = when {
+                mod100 in 11..14 -> "дней"
+                mod10 == 1 -> "день"
+                mod10 in 2..4 -> "дня"
+                else -> "дней"
+            }
+            if (dayOffset > 0) "Через $n $noun" else "$n $noun назад"
+        }
     }
 
     fun getSelectedDayOffset(context: Context, appWidgetId: Int): Int {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_DAY_OFFSET_PREFIX + appWidgetId, 0).coerceIn(0, 1)
+        return prefs.getInt(KEY_DAY_OFFSET_PREFIX + appWidgetId, 0)
+            .coerceIn(MIN_BUTTONS_DAY_OFFSET, MAX_BUTTONS_DAY_OFFSET)
     }
 
     fun setSelectedDayOffset(context: Context, appWidgetId: Int, dayOffset: Int) {
-        val clamped = dayOffset.coerceIn(0, 1)
+        val clamped = dayOffset.coerceIn(MIN_BUTTONS_DAY_OFFSET, MAX_BUTTONS_DAY_OFFSET)
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_DAY_OFFSET_PREFIX + appWidgetId, clamped)
+            .apply()
+    }
+
+    fun shiftSelectedDayOffset(context: Context, appWidgetId: Int, delta: Int): Int {
+        val next = (getSelectedDayOffset(context, appWidgetId) + delta)
+            .coerceIn(MIN_BUTTONS_DAY_OFFSET, MAX_BUTTONS_DAY_OFFSET)
+        setSelectedDayOffset(context, appWidgetId, next)
+        return next
+    }
+
+    fun getStackResetNonce(context: Context, appWidgetId: Int): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_STACK_NONCE_PREFIX + appWidgetId, 0L)
+    }
+
+    fun incrementStackResetNonce(context: Context, appWidgetId: Int): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val next = prefs.getLong(KEY_STACK_NONCE_PREFIX + appWidgetId, 0L) + 1L
+        prefs.edit().putLong(KEY_STACK_NONCE_PREFIX + appWidgetId, next).apply()
+        return next
+    }
+
+    fun getFeedInitAt(context: Context, appWidgetId: Int): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_FEED_INIT_AT_PREFIX + appWidgetId, 0L)
+    }
+
+    fun markFeedInitNow(context: Context, appWidgetId: Int, nowMillis: Long = System.currentTimeMillis()) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_FEED_INIT_AT_PREFIX + appWidgetId, nowMillis)
             .apply()
     }
 
@@ -154,6 +227,8 @@ object WidgetScheduleStore {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_DAY_OFFSET_PREFIX + appWidgetId)
+            .remove(KEY_STACK_NONCE_PREFIX + appWidgetId)
+            .remove(KEY_FEED_INIT_AT_PREFIX + appWidgetId)
             .apply()
     }
 
@@ -174,7 +249,7 @@ object WidgetScheduleStore {
         refreshAllWidgets(context)
     }
 
-    fun refreshAllWidgets(context: Context) {
+    fun refreshAllWidgets(context: Context, resetLargeToToday: Boolean = false) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext) ?: return
 
@@ -189,7 +264,12 @@ object WidgetScheduleStore {
             ComponentName(appContext, LargeScheduleWidgetProvider::class.java)
         )
         if (largeIds.isNotEmpty()) {
-            LargeScheduleWidgetProvider.updateWidgets(appContext, manager, largeIds)
+            LargeScheduleWidgetProvider.updateWidgets(
+                context = appContext,
+                appWidgetManager = manager,
+                appWidgetIds = largeIds,
+                forceResetToToday = resetLargeToToday
+            )
         }
     }
 
@@ -200,7 +280,7 @@ object WidgetScheduleStore {
         selectedSubgroup: String = "",
         nowMillis: Long = System.currentTimeMillis()
     ): List<ScheduleLesson> {
-        val clamped = dayOffset.coerceIn(0, 1)
+        val clamped = dayOffset.coerceIn(MIN_BUTTONS_DAY_OFFSET, MAX_BUTTONS_DAY_OFFSET)
         val targetDateMillis = DateTimeUtils.shiftDays(
             DateTimeUtils.startOfDayMillis(nowMillis),
             clamped
@@ -231,7 +311,7 @@ object WidgetScheduleStore {
             parityOffset = parityOffset
         )
 
-        // 1. Currently ongoing lesson -> show remaining DD:HH:MM until end
+        // 1. Currently ongoing lesson -> show "До конца: HH:MM"
         val ongoing = todayLessons.firstOrNull { lesson ->
             val startMin = DateTimeUtils.parseMinutesOfDay(lesson.startTime)
             val endMin = DateTimeUtils.parseMinutesOfDay(lesson.endTime)
@@ -244,33 +324,26 @@ object WidgetScheduleStore {
                 lesson = ongoing,
                 isOngoing = true,
                 isTomorrow = false,
-                countdownText = DateTimeUtils.formatCountdownDdHhMm(remaining),
-                daysUntil = 0
+                countdownText = "До конца: ${DateTimeUtils.formatCountdownHhMm(remaining)}",
+                daysUntil = 0,
+                isBreak = false
             )
         }
 
-        // 2. Next upcoming lesson today -> if a lesson already ended today, show break "Перерыв HH:MM"
+        // 2. Next upcoming lesson today -> show "До начала: HH:MM"
         val upcomingToday = todayLessons.firstOrNull { lesson ->
             DateTimeUtils.parseMinutesOfDay(lesson.startTime) > nowMinutes
         }
         if (upcomingToday != null) {
             val startMin = DateTimeUtils.parseMinutesOfDay(upcomingToday.startTime)
             val minutesUntil = (startMin - nowMinutes).coerceAtLeast(1)
-            val isBreakBetweenLessons = todayLessons.any { lesson ->
-                DateTimeUtils.parseMinutesOfDay(lesson.endTime) <= nowMinutes
-            }
-            val countdown = if (isBreakBetweenLessons) {
-                "Перерыв ${DateTimeUtils.formatCountdownHhMm(minutesUntil)}"
-            } else {
-                DateTimeUtils.formatCountdownDdHhMm(minutesUntil)
-            }
             return WidgetNextLessonState(
                 lesson = upcomingToday,
                 isOngoing = false,
                 isTomorrow = false,
-                countdownText = countdown,
+                countdownText = "До начала: ${DateTimeUtils.formatCountdownHhMm(minutesUntil)}",
                 daysUntil = 0,
-                isBreak = isBreakBetweenLessons
+                isBreak = false
             )
         }
 
@@ -289,8 +362,9 @@ object WidgetScheduleStore {
                 lesson = nextLesson,
                 isOngoing = false,
                 isTomorrow = dayOffset == 1,
-                countdownText = DateTimeUtils.formatCountdownDdHhMm(minutesUntil),
-                daysUntil = dayOffset
+                countdownText = "До начала: ${DateTimeUtils.formatCountdownHhMm(minutesUntil)}",
+                daysUntil = dayOffset,
+                isBreak = false
             )
         }
 
@@ -311,8 +385,8 @@ object WidgetScheduleStore {
     }
 
     /**
-     * Returns true if [lesson] on the currently displayed [dayOffset] (0 = today, 1 = tomorrow)
-     * is the exact lesson targeted by [nextState]'s live countdown pill.
+     * Returns true if [lesson] on the currently displayed [dayOffset] is the exact lesson
+     * targeted by [nextState]'s live countdown pill. Past days (< 0) never show a live countdown.
      */
     fun matchesCountdownTarget(
         lesson: ScheduleLesson,
@@ -320,13 +394,29 @@ object WidgetScheduleStore {
         dayOffset: Int
     ): Boolean {
         if (nextState == null) return false
-        val dayMatches = when (dayOffset.coerceIn(0, 1)) {
-            0 -> nextState.daysUntil == 0
-            1 -> nextState.isTomorrow && nextState.daysUntil == 1
-            else -> false
+        if (dayOffset < 0 || dayOffset != nextState.daysUntil) return false
+        return matchesSameLesson(lesson, nextState.lesson)
+    }
+
+    /**
+     * Returns true if [lesson] on [displayedDateMillis] is the exact active/next lesson targeted
+     * by [nextState] relative to [todayStartMillis]. Used by the in-app timeline screen.
+     */
+    fun matchesCountdownTargetForDate(
+        lesson: ScheduleLesson,
+        nextState: WidgetNextLessonState?,
+        displayedDateMillis: Long,
+        todayStartMillis: Long
+    ): Boolean {
+        if (nextState == null) return false
+        val targetDateMillis = DateTimeUtils.shiftDays(todayStartMillis, nextState.daysUntil)
+        if (DateTimeUtils.startOfDayMillis(displayedDateMillis) != DateTimeUtils.startOfDayMillis(targetDateMillis)) {
+            return false
         }
-        if (!dayMatches) return false
-        val target = nextState.lesson
+        return matchesSameLesson(lesson, nextState.lesson)
+    }
+
+    private fun matchesSameLesson(lesson: ScheduleLesson, target: ScheduleLesson): Boolean {
         if (lesson.id.isNotBlank() && target.id.isNotBlank()) {
             return lesson.id == target.id
         }
@@ -337,40 +427,18 @@ object WidgetScheduleStore {
     }
 
     @DrawableRes
-    fun badgeDrawableFor(
-        type: LessonType,
-        style: WidgetThemeStyle = WidgetThemeStyle.MATERIAL_YOU
-    ): Int = when (style) {
-        WidgetThemeStyle.MATERIAL_YOU -> when (type) {
-            LessonType.LECTURE -> R.drawable.widget_bg_badge_lecture
-            LessonType.PRACTICE -> R.drawable.widget_bg_badge_practice
-            LessonType.LAB -> R.drawable.widget_bg_badge_lab
-            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_bg_badge_other
-        }
-        WidgetThemeStyle.LIQUID_GLASS -> when (type) {
-            LessonType.LECTURE -> R.drawable.widget_glass_bg_badge_lecture
-            LessonType.PRACTICE -> R.drawable.widget_glass_bg_badge_practice
-            LessonType.LAB -> R.drawable.widget_glass_bg_badge_lab
-            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_glass_bg_badge_other
-        }
+    fun badgeDrawableFor(type: LessonType): Int = when (type) {
+        LessonType.LECTURE -> R.drawable.widget_bg_badge_lecture
+        LessonType.PRACTICE -> R.drawable.widget_bg_badge_practice
+        LessonType.LAB -> R.drawable.widget_bg_badge_lab
+        LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.drawable.widget_bg_badge_other
     }
 
     @ColorRes
-    fun badgeTextColorResFor(
-        type: LessonType,
-        style: WidgetThemeStyle = WidgetThemeStyle.MATERIAL_YOU
-    ): Int = when (style) {
-        WidgetThemeStyle.MATERIAL_YOU -> when (type) {
-            LessonType.LECTURE -> R.color.widget_on_badge_lecture
-            LessonType.PRACTICE -> R.color.widget_on_badge_practice
-            LessonType.LAB -> R.color.widget_on_badge_lab
-            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.color.widget_on_badge_other
-        }
-        WidgetThemeStyle.LIQUID_GLASS -> when (type) {
-            LessonType.LECTURE -> R.color.widget_glass_on_badge_lecture
-            LessonType.PRACTICE -> R.color.widget_glass_on_badge_practice
-            LessonType.LAB -> R.color.widget_glass_on_badge_lab
-            LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.color.widget_glass_on_badge_other
-        }
+    fun badgeTextColorResFor(type: LessonType): Int = when (type) {
+        LessonType.LECTURE -> R.color.widget_on_badge_lecture
+        LessonType.PRACTICE -> R.color.widget_on_badge_practice
+        LessonType.LAB -> R.color.widget_on_badge_lab
+        LessonType.SEMINAR, LessonType.EXAM, LessonType.OTHER -> R.color.widget_on_badge_other
     }
 }

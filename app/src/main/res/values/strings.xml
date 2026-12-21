@@ -12,10 +12,11 @@
     <string name="widget_minimal_label">ВУЗ: Ближайшая пара</string>
     <string name="widget_minimal_desc">Минималистичный виджет: следующая или текущая пара, корпус, аудитория и время до начала/конца</string>
     <string name="widget_large_label">ВУЗ: Расписание дня</string>
-    <string name="widget_large_desc">Большой виджет: перелистывание Сегодня/Завтра, время пар, корпус, аудитория и тип занятия</string>
+    <string name="widget_large_desc">Вертикальная лента дней со свайпом вверх-вниз (позавчера, вчера, сегодня, завтра и дальше), таймером и кнопкой возврата на «Сегодня»</string>
     <string name="widget_day_today">Сегодня</string>
     <string name="widget_day_tomorrow">Завтра</string>
     <string name="widget_refresh_desc">Обновить виджет</string>
+    <string name="widget_jump_today_desc">Вернуться на сегодня</string>
     <string name="widget_toggle_day_desc">Переключить день: сегодня или завтра</string>
     <string name="widget_prev_day_desc">Предыдущий день</string>
     <string name="widget_next_day_desc">Следующий день</string>

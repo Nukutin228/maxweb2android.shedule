@@ -82,13 +82,30 @@ enum class ThemeMode(val labelRu: String) {
     }
 }
 
-enum class WidgetThemeStyle(val labelRu: String) {
-    MATERIAL_YOU("Material You"),
-    LIQUID_GLASS("Liquid Glass");
+enum class WidgetScrollMode(
+    val labelRu: String,
+    val shortLabelRu: String,
+    val descriptionRu: String
+) {
+    FEED(
+        labelRu = "Лента",
+        shortLabelRu = "Лента",
+        descriptionRu = "Свайп вверх-вниз без наложения карточек (свободная прокрутка)"
+    ),
+    BUTTONS(
+        labelRu = "Кнопки ‹ ›",
+        shortLabelRu = "Кнопки",
+        descriptionRu = "Чёткая фиксация дня без наложения — переключение стрелками ‹ ›"
+    ),
+    STACK(
+        labelRu = "Стопка",
+        shortLabelRu = "Стопка",
+        descriptionRu = "Свайп вверх-вниз с жёсткой фиксацией каждого дня (колода)"
+    );
 
     companion object {
-        fun fromRaw(raw: String?): WidgetThemeStyle =
-            entries.firstOrNull { it.name == raw } ?: MATERIAL_YOU
+        fun fromRaw(raw: String?): WidgetScrollMode =
+            entries.firstOrNull { it.name == raw } ?: FEED
     }
 }
 

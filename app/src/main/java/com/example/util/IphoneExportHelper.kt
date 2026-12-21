@@ -59,7 +59,7 @@ object IphoneExportHelper {
                 if (endMs <= startMs) {
                     endMs = startMs + 90L * 60_000L
                 }
-                val typeTag = lesson.resolvedTypeShortRu()
+                val typeTag = lesson.resolvedTypeLabel()
                 val summary = if (typeTag.isNotBlank()) "[$typeTag] ${lesson.title}" else lesson.title
                 val subgroupNum = lesson.extractSubgroupNumber()
                 val descriptionParts = buildList {
@@ -124,7 +124,7 @@ object IphoneExportHelper {
                 lessonsJson.put(
                     JSONObject().apply {
                         put("title", l.title)
-                        put("typeTag", l.resolvedTypeShortRu())
+                        put("typeTag", l.resolvedTypeLabel())
                         put("typeLabel", l.resolvedTypeLabel())
                         put("start", l.startTime)
                         put("end", l.endTime)
@@ -457,7 +457,7 @@ setInterval(render, 30000);
             for (lesson in dayLessons) {
                 totalPrinted++
                 sb.append("• ").append(lesson.startTime).append("–").append(lesson.endTime)
-                    .append(" [").append(lesson.resolvedTypeShortRu()).append("] ")
+                    .append(" [").append(lesson.resolvedTypeLabel()).append("] ")
                     .append(lesson.title)
                 if (lesson.room.isNotBlank()) {
                     sb.append(" — ").append(lesson.room)
@@ -820,7 +820,7 @@ const SG_KEY = 'vuz_sg_' + SCOPE_KEY;
 const SHORT_DAYS = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const FULL_DAYS = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
-const TYPE_SHORT = { LECTURE:'ЛЕК', PRACTICE:'П', LAB:'Лаб.', SEMINAR:'Сем.', EXAM:'Экз.', OTHER:'Зан.' };
+const TYPE_SHORT = { LECTURE:'Лекция', PRACTICE:'Практика', LAB:'Лабораторная', SEMINAR:'Семинар', EXAM:'Экзамен / Зачёт', OTHER:'Занятие' };
 
 const SG_AFTER_RE = /(?:п\s*\/\s*г|п\.\s*г\.?|пг|подгрупп[аеы]?|подгр\.?)\s*№?\s*([1-4])\b/iu;
 const SG_BEFORE_RE = /\b([1-4])\s*(?:[-–]?(?:я|й|ая)\s*)?(?:п\s*\/\s*г|п\.\s*г\.?|пг|подгрупп[аеы]?|подгр\.?)/iu;
@@ -1021,7 +1021,7 @@ function buildThreeWeeks(snapshot) {
       return wp === 'ALL' || wp === parity;
     }).map(l => ({
       title: String(l.title || ''),
-      typeTag: String(l.customLessonType || '').trim().slice(0, 14) || TYPE_SHORT[l.lessonType] || 'Зан.',
+      typeTag: String(l.customLessonType || '').trim() || TYPE_SHORT[l.lessonType] || 'Занятие',
       start: String(l.startTime || '08:00'),
       end: String(l.endTime || '09:30'),
       room: String(l.room || ''),

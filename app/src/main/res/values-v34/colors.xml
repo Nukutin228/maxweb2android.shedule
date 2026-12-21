@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material You Light Dynamic Colors (Android 14+ / API 34+ exact system tokens) -->
+    <color name="widget_card_bg">@android:color/system_surface_container_lowest_light</color>
+    <color name="widget_card_border">@android:color/system_outline_variant_light</color>
+    <color name="widget_row_bg">@android:color/system_surface_container_low_light</color>
+    <color name="widget_row_active_bg">@android:color/system_primary_container_light</color>
+    <color name="widget_row_active_border">@android:color/system_primary_light</color>
+    <color name="widget_row_dimmed_bg">@android:color/system_surface_container_light</color>
+    <color name="widget_row_dimmed_border">@android:color/system_outline_variant_light</color>
+
+    <color name="widget_pill_bg">@android:color/system_surface_container_high_light</color>
+    <color name="widget_on_pill">@android:color/system_on_surface_variant_light</color>
+    <color name="widget_pill_active_bg">@android:color/system_primary_light</color>
+    <color name="widget_on_pill_active">@android:color/system_on_primary_light</color>
+
+    <color name="widget_capsule_tomorrow_bg">@android:color/system_tertiary_container_light</color>
+    <color name="widget_capsule_tomorrow_border">@android:color/system_tertiary_light</color>
+    <color name="widget_on_capsule_tomorrow">@android:color/system_on_tertiary_container_light</color>
+
+    <color name="widget_countdown_next_bg">@android:color/system_secondary_container_light</color>
+    <color name="widget_countdown_next_border">@android:color/system_secondary_light</color>
+    <color name="widget_on_countdown_next">@android:color/system_on_secondary_container_light</color>
+
+    <color name="widget_countdown_live_bg">@android:color/system_primary_container_light</color>
+    <color name="widget_countdown_live_border">@android:color/system_primary_light</color>
+    <color name="widget_on_countdown_live">@android:color/system_on_primary_container_light</color>
+
+    <color name="widget_text_primary">@android:color/system_on_surface_light</color>
+    <color name="widget_text_secondary">@android:color/system_on_surface_variant_light</color>
+    <color name="widget_text_muted">@android:color/system_outline_light</color>
+    <color name="widget_text_accent">@android:color/system_primary_light</color>
+    <color name="widget_text_dimmed">@android:color/system_outline_light</color>
+    <color name="widget_text_dimmed_secondary">@android:color/system_outline_variant_light</color>
+
+    <color name="widget_badge_lecture_bg">@android:color/system_primary_light</color>
+    <color name="widget_on_badge_lecture">@android:color/system_on_primary_light</color>
+    <color name="widget_badge_practice_bg">@android:color/system_secondary_light</color>
+    <color name="widget_on_badge_practice">@android:color/system_on_secondary_light</color>
+    <color name="widget_badge_lab_bg">@android:color/system_tertiary_light</color>
+    <color name="widget_on_badge_lab">@android:color/system_on_tertiary_light</color>
+    <color name="widget_badge_other_bg">@android:color/system_surface_container_highest_light</color>
+    <color name="widget_on_badge_other">@android:color/system_on_surface_light</color>
+
+    <color name="widget_toggle_track_bg">@android:color/system_surface_container_light</color>
+    <color name="widget_toggle_track_border">@android:color/system_outline_variant_light</color>
+    <color name="widget_timeline_dot">@android:color/system_primary_light</color>
+    <color name="widget_timeline_line">@android:color/system_primary_container_light</color>
+    <color name="widget_timeline_dot_live">@android:color/system_primary_light</color>
+    <color name="widget_timeline_line_live">@android:color/system_primary_light</color>
+</resources>

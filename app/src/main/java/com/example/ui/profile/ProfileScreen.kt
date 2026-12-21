@@ -59,7 +59,7 @@ import com.example.data.model.ShareClientStatus
 import com.example.data.model.SharedClientRecord
 import com.example.data.model.StudentProfile
 import com.example.data.model.ThemeMode
-import com.example.data.model.WidgetThemeStyle
+import com.example.data.model.WidgetScrollMode
 import com.example.notifications.ClassReminderManager
 import com.example.notifications.ScheduledReminder
 import com.example.ui.notifications.notificationsSettingsSection
@@ -121,7 +121,7 @@ fun ProfileScreen(
     var university by remember { mutableStateOf(profile?.universityName.orEmpty()) }
     var group by remember { mutableStateOf(profile?.groupName.orEmpty()) }
     var maxHandle by remember { mutableStateOf(profile?.maxUsername.orEmpty()) }
-    var widgetStyle by remember { mutableStateOf(WidgetScheduleStore.getWidgetStyle(context)) }
+    var widgetScrollMode by remember { mutableStateOf(WidgetScheduleStore.getWidgetScrollMode(context)) }
     val selectedSubgroupNum = remember(profile?.subgroup) {
         com.example.data.model.ScheduleLesson.normalizeSelectedSubgroup(profile?.subgroup)
     }
@@ -454,16 +454,16 @@ fun ProfileScreen(
                 }
             }
 
-            // 3. Home-Screen Widgets Style (Material You vs Liquid Glass)
-            item(key = "widget_style_card") {
+            // 3. Home-Screen Widget Settings (Scroll / Navigation Mode)
+            item(key = "widget_settings_card") {
                 WidgetStyleSettingsCard(
-                    selectedStyle = widgetStyle,
+                    selectedScrollMode = widgetScrollMode,
                     nextLessonState = previewNextLesson,
-                    onSelectStyle = { newStyle ->
-                        widgetStyle = newStyle
-                        WidgetScheduleStore.setWidgetStyle(context, newStyle)
-                        WidgetScheduleStore.refreshAllWidgets(context)
-                        onShowMessage("Стиль виджетов: ${newStyle.labelRu}")
+                    onSelectScrollMode = { newMode ->
+                        widgetScrollMode = newMode
+                        WidgetScheduleStore.setWidgetScrollMode(context, newMode)
+                        WidgetScheduleStore.refreshAllWidgets(context, resetLargeToToday = true)
+                        onShowMessage("Режим виджета: ${newMode.labelRu}")
                     }
                 )
             }

@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,6 +100,8 @@ import com.example.data.model.UiState
 import com.example.data.model.WeekParity
 import com.example.util.DateTimeUtils
 import com.example.util.DaySlot
+import com.example.widget.WidgetNextLessonState
+import com.example.widget.WidgetScheduleStore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,6 +156,14 @@ fun TimelineScreen(
         DateTimeUtils.daysBetween(baseMondayMillis, selectedDateMillis).coerceIn(0, totalWindowDays - 1)
     }
     val nowMinutes = DateTimeUtils.currentMinutesOfDay(nowTickMillis)
+    val nextLessonState = remember(allLessons, parityOffset, selectedSubgroup, nowTickMillis) {
+        WidgetScheduleStore.resolveNextOrCurrentLesson(
+            lessons = allLessons,
+            parityOffset = parityOffset,
+            selectedSubgroup = selectedSubgroup,
+            nowMillis = nowTickMillis
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -174,12 +185,18 @@ fun TimelineScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarToday,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
                                 text = effectiveGroupName.takeIf { it.isNotBlank() } ?: "Расписание",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -189,20 +206,20 @@ fun TimelineScreen(
                             )
                             if (normalizedSubgroupNum != null) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                 ) {
                                     Text(
                                         text = "п/г $normalizedSubgroupNum",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                             if (isViewingSharedSchedule) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.tertiaryContainer,
                                     modifier = Modifier.testTag("shared_schedule_badge")
                                 ) {
@@ -210,7 +227,7 @@ fun TimelineScreen(
                                         text = "Сервер",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -220,8 +237,8 @@ fun TimelineScreen(
                                 append(selectedSlot.fullDateTitle)
                                 if (effectiveUniversityName.isNotBlank()) append(" • $effectiveUniversityName")
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -229,39 +246,39 @@ fun TimelineScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (!selectedSlot.isToday) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(999.dp))
                                     .clickable(onClick = onJumpToToday)
                                     .testTag("jump_today_button")
                             ) {
                                 Text(
                                     text = "Сегодня",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 )
                             }
                         }
 
                         if (!isViewingSharedSchedule) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenMaxConnect)
                                     .testTag("open_max_connect_header_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -284,17 +301,27 @@ fun TimelineScreen(
                                 enabled = !isSyncing,
                                 modifier = Modifier.testTag("sync_schedule_button")
                             ) {
-                                if (isSyncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "Обновить расписание из MAX",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Обновить расписание из MAX",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -401,9 +428,12 @@ fun TimelineScreen(
                             DateTimeUtils.shiftDays(baseMondayMillis, page)
                         }
                         val pageIsToday = pageDateMillis == todayMillis
-                        val pageSlotTitle = remember(pageDateMillis) {
-                            val dow = DateTimeUtils.isoDayOfWeek(pageDateMillis)
-                            "${DateTimeUtils.fullDayName(dow)}, ${DateTimeUtils.formatShortDateRu(pageDateMillis)}"
+                        val pageIsPast = pageDateMillis < todayMillis
+                        val pageDayDow = DateTimeUtils.isoDayOfWeek(pageDateMillis)
+                        val pageDayName = remember(pageDayDow) { DateTimeUtils.fullDayName(pageDayDow) }
+                        val pageDateLabel = remember(pageDateMillis) { DateTimeUtils.formatShortDateRu(pageDateMillis) }
+                        val pageSlotTitle = remember(pageDayName, pageDateLabel) {
+                            "$pageDayName, $pageDateLabel"
                         }
                         val lessonsForPageDay = remember(allLessons, pageDateMillis, parityOffset) {
                             DateTimeUtils.lessonsForDate(allLessons, pageDateMillis, parityOffset, null)
@@ -421,77 +451,185 @@ fun TimelineScreen(
                                 onOpenMaxBot = onOpenMaxConnect
                             )
                         } else {
+                            val hasInlineTargetOnPage = remember(lessonsForPageDay, nextLessonState, pageDateMillis, todayMillis, selectedSubgroup) {
+                                lessonsForPageDay.any { lesson ->
+                                    !lesson.isOtherSubgroupFor(selectedSubgroup) &&
+                                        WidgetScheduleStore.matchesCountdownTargetForDate(
+                                            lesson = lesson,
+                                            nextState = nextLessonState,
+                                            displayedDateMillis = pageDateMillis,
+                                            todayStartMillis = todayMillis
+                                        )
+                                }
+                            }
+
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = 14.dp,
                                     end = 14.dp,
-                                    top = 12.dp,
-                                    bottom = 88.dp
+                                    top = 14.dp,
+                                    bottom = 96.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                item(key = "day_summary") {
-                                    DaySummaryStrip(
-                                        allDayLessons = lessonsForPageDay,
-                                        myDayLessons = activePageLessons
-                                    )
-                                }
+                                item(key = "day_timeline_card") {
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            // Card Header: Bold Day of Week + Date on left, Live Clock on right
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.Bottom,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(
+                                                        text = pageDayName,
+                                                        style = MaterialTheme.typography.titleLarge.copy(
+                                                            fontWeight = FontWeight.ExtraBold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = pageDateLabel,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontWeight = FontWeight.Medium
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1
+                                                    )
+                                                }
 
-                                if (pageIsToday && activePageLessons.isNotEmpty()) {
-                                    item(key = "live_banner") {
-                                        LiveStatusBanner(
-                                            lessons = activePageLessons,
-                                            nowMinutes = nowMinutes,
-                                            nowClock = DateTimeUtils.formatCurrentClock(nowTickMillis)
-                                        )
-                                    }
-                                }
+                                                Text(
+                                                    text = DateTimeUtils.formatCurrentClock(nowTickMillis),
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
 
-                                itemsIndexed(
-                                    items = lessonsForPageDay,
-                                    key = { idx, item -> item.id.ifBlank { "${page}_${idx}_${item.startTime}" } }
-                                ) { index, lesson ->
-                                    val isOtherSubgroup = lesson.isOtherSubgroupFor(selectedSubgroup)
-                                    val startMin = DateTimeUtils.parseMinutesOfDay(lesson.startTime)
-                                    val endMin = DateTimeUtils.parseMinutesOfDay(lesson.endTime)
-                                    val isCurrent = !isOtherSubgroup && pageIsToday && nowMinutes in startMin until endMin
-                                    val isPast = pageIsToday && nowMinutes >= endMin
-
-                                    val prevEnd = if (index > 0) {
-                                        DateTimeUtils.parseMinutesOfDay(lessonsForPageDay[index - 1].endTime)
-                                    } else {
-                                        -1
-                                    }
-                                    if (pageIsToday && prevEnd in 0..nowMinutes && nowMinutes < startMin) {
-                                        NowDividerLine(
-                                            clockLabel = DateTimeUtils.formatCurrentClock(nowTickMillis),
-                                            breakMinutes = startMin - nowMinutes
-                                        )
-                                    }
-
-                                    val pendingDeadlinesCount = deadlines.count {
-                                        !it.completed && it.subject.isNotBlank() &&
-                                            it.subject.equals(lesson.title, ignoreCase = true)
-                                    }
-
-                                    TimelineLessonRow(
-                                        lesson = lesson,
-                                        lessonNumber = index + 1,
-                                        isCurrent = isCurrent,
-                                        isPast = isPast,
-                                        isOtherSubgroup = isOtherSubgroup,
-                                        pendingDeadlinesCount = pendingDeadlinesCount,
-                                        onClick = { inspectedLesson = lesson },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(220),
-                                            fadeOutSpec = tween(160),
-                                            placementSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
+                                            // Block 1: Hero Status Card (Countdown + Continuous Marquee Discipline + Room & Type)
+                                            HeroScheduleStatusCard(
+                                                isViewingToday = pageIsToday,
+                                                isPastDay = pageIsPast,
+                                                dayLessons = lessonsForPageDay,
+                                                nextState = nextLessonState,
+                                                nowMinutes = nowMinutes,
+                                                hasAnyLessonsOverall = allLessons.isNotEmpty(),
+                                                selectedSubgroup = selectedSubgroup,
+                                                onLessonClick = { inspectedLesson = it }
                                             )
-                                        )
-                                    )
+
+                                            // Block 2: Soft Container with Numbered Framed Lesson Rows
+                                            Surface(
+                                                shape = RoundedCornerShape(18.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    lessonsForPageDay.forEachIndexed { index, lesson ->
+                                                        val isOtherSubgroup = lesson.isOtherSubgroupFor(selectedSubgroup)
+                                                        val startMin = DateTimeUtils.parseMinutesOfDay(lesson.startTime)
+                                                        val endMin = DateTimeUtils.parseMinutesOfDay(lesson.endTime)
+                                                        val isCurrent = !isOtherSubgroup && pageIsToday && nowMinutes in startMin until endMin
+                                                        val isPast = pageIsToday && nowMinutes >= endMin
+
+                                                        val prevEnd = if (index > 0) {
+                                                            DateTimeUtils.parseMinutesOfDay(lessonsForPageDay[index - 1].endTime)
+                                                        } else {
+                                                            -1
+                                                        }
+                                                        if (pageIsToday && prevEnd in 0..nowMinutes && nowMinutes < startMin) {
+                                                            NowDividerLine(
+                                                                clockLabel = DateTimeUtils.formatCurrentClock(nowTickMillis)
+                                                            )
+                                                        }
+
+                                                        val isCountdownTarget = !isOtherSubgroup &&
+                                                            WidgetScheduleStore.matchesCountdownTargetForDate(
+                                                                lesson = lesson,
+                                                                nextState = nextLessonState,
+                                                                displayedDateMillis = pageDateMillis,
+                                                                todayStartMillis = todayMillis
+                                                            )
+                                                        val inlineCountdown = if (isCountdownTarget) {
+                                                            nextLessonState?.countdownText
+                                                        } else {
+                                                            null
+                                                        }
+                                                        val ongoingProgress = if (isCurrent) {
+                                                            val total = (endMin - startMin).coerceAtLeast(1)
+                                                            ((nowMinutes - startMin).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                                        } else {
+                                                            null
+                                                        }
+
+                                                        val pendingDeadlinesCount = deadlines.count {
+                                                            !it.completed && it.subject.isNotBlank() &&
+                                                                it.subject.equals(lesson.title, ignoreCase = true)
+                                                        }
+
+                                                        TimelineLessonRow(
+                                                            lesson = lesson,
+                                                            lessonNumber = index + 1,
+                                                            isCurrent = isCurrent,
+                                                            isPast = isPast,
+                                                            isOtherSubgroup = isOtherSubgroup,
+                                                            pendingDeadlinesCount = pendingDeadlinesCount,
+                                                            inlineCountdownText = inlineCountdown,
+                                                            isCountdownOngoing = isCountdownTarget && nextLessonState?.isOngoing == true,
+                                                            ongoingProgress = ongoingProgress,
+                                                            onClick = { inspectedLesson = lesson }
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            // Footer: "Расписание" on the left, "N пар" on the right
+                                            DaySummaryStrip(
+                                                allDayLessons = lessonsForPageDay,
+                                                myDayLessons = activePageLessons,
+                                                fallbackNextCountdown = if (pageIsToday && !hasInlineTargetOnPage) {
+                                                    nextLessonState
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -585,8 +723,9 @@ private fun WeekPillSelector(
     val selectedIdx = weekOptions.indexOfFirst { it.first == selectedWeekOffset }.coerceAtLeast(0)
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("week_selector_row")
@@ -607,12 +746,10 @@ private fun WeekPillSelector(
                 label = "week_pill_indicator_offset"
             )
 
-            // Smoothly gliding Material You indicator capsule
+            // Smoothly gliding solid Material You system-primary capsule (matches widget toggle)
             Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shadowElevation = 1.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(segmentWidth)
@@ -624,7 +761,7 @@ private fun WeekPillSelector(
                     val selected = selectedWeekOffset == offset
                     val textColor by animateColorAsState(
                         targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -635,7 +772,7 @@ private fun WeekPillSelector(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(13.dp))
+                            .clip(RoundedCornerShape(999.dp))
                             .clickable { onSelectWeekOffset(offset) }
                             .testTag("week_option_$offset"),
                         contentAlignment = Alignment.Center
@@ -643,7 +780,7 @@ private fun WeekPillSelector(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                             ),
                             color = textColor,
                             maxLines = 1,
@@ -659,7 +796,8 @@ private fun WeekPillSelector(
 @Composable
 private fun DaySummaryStrip(
     allDayLessons: List<ScheduleLesson>,
-    myDayLessons: List<ScheduleLesson>
+    myDayLessons: List<ScheduleLesson>,
+    fallbackNextCountdown: WidgetNextLessonState? = null
 ) {
     val dimmedCount = (allDayLessons.size - myDayLessons.size).coerceAtLeast(0)
     val spanLessons = myDayLessons.ifEmpty { allDayLessons }
@@ -667,10 +805,10 @@ private fun DaySummaryStrip(
     val lastEnd = spanLessons.lastOrNull()?.endTime.orEmpty()
 
     val countText = formatLessonCountRu(myDayLessons.size)
-    val summary = buildString {
-        append(countText)
+    val leftLabel = buildString {
+        append("Расписание")
         if (firstStart.isNotBlank() && lastEnd.isNotBlank() && myDayLessons.isNotEmpty()) {
-            append(" • $firstStart – $lastEnd")
+            append(" • $firstStart–$lastEnd")
         }
         if (dimmedCount > 0) {
             append(" • +$dimmedCount др. п/г")
@@ -680,17 +818,49 @@ private fun DaySummaryStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = summary,
-            style = MaterialTheme.typography.labelMedium,
+            text = leftLabel,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (fallbackNextCountdown != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = fallbackNextCountdown.countdownText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -782,7 +952,7 @@ private fun WeekStripRow(
             val slotWidthPx = trackWidthPx / slots.size
             val pillOffsetPx = (pillPosition.value * slotWidthPx).roundToInt()
 
-            // Smooth gliding Material You active day pill
+            // Smooth gliding exact Material You system-primary active day pill
             Box(
                 modifier = Modifier
                     .offset { IntOffset(x = pillOffsetPx, y = 0) }
@@ -794,14 +964,7 @@ private fun WeekStripRow(
                         scaleY = pillScaleY
                     }
                     .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colorScheme.primary,
-                                lerp(colorScheme.primary, colorScheme.primaryContainer, 0.14f)
-                            )
-                        )
-                    )
+                    .background(colorScheme.primary)
                     .border(
                         width = if (isScrubbing) 1.5.dp else 0.dp,
                         color = if (isScrubbing) colorScheme.onPrimary.copy(alpha = 0.35f) else Color.Transparent,

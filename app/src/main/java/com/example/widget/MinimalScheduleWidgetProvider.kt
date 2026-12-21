@@ -15,16 +15,12 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.model.WidgetThemeStyle
 import com.example.util.DateTimeUtils
 
 /**
- * Minimalist Home-Screen Widget:
- * - Matching timeline design: left accent dot + vertical rail, stretched center title with adaptive
- *   font scaling and smooth horizontal marquee (TV ticker), inline countdown (`00:00:00` or
- *   `Перерыв 00:00`), location pin + building/auditorium, and FULL lesson type label («Практика»,
- *   «Лекция», «Лабораторная», custom types).
- * - Supports Material You and pure colorless Liquid Glass styles.
+ * Minimalist Home-Screen Widget (Material You):
+ * - Bold Hero Status Card: «ДО КОНЦА: HH:MM» / «ДО НАЧАЛА: HH:MM» + duplicated discipline title
+ *   (with true continuous horizontal marquee when overflowing) + auditorium + full lesson type pill.
  */
 class MinimalScheduleWidgetProvider : AppWidgetProvider() {
 
@@ -80,25 +76,37 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
             options: Bundle?
         ) {
             val cache = WidgetScheduleStore.loadCache(context)
-            val style = WidgetScheduleStore.getWidgetStyle(context)
-            val nowMillis = System.currentTimeMillis()
+            val (widthDp, heightDp) = resolveWidgetSizeDp(options)
+            val views = buildRemoteViews(
+                context = context,
+                appWidgetId = appWidgetId,
+                cache = cache,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                nowMillis = System.currentTimeMillis()
+            )
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+
+        internal fun buildRemoteViews(
+            context: Context,
+            appWidgetId: Int,
+            cache: WidgetScheduleCache,
+            widthDp: Int,
+            heightDp: Int,
+            nowMillis: Long = System.currentTimeMillis()
+        ): RemoteViews {
             val nextState = WidgetScheduleStore.resolveNextOrCurrentLesson(
                 lessons = cache.lessons,
                 parityOffset = cache.parityOffset,
                 selectedSubgroup = cache.selectedSubgroup,
                 nowMillis = nowMillis
             )
-
-            val (widthDp, heightDp) = resolveWidgetSizeDp(options)
-            val useCompactLayout = isCompactSize(widthDp, heightDp)
-
-            val views = if (useCompactLayout) {
-                buildCompactViews(context, appWidgetId, cache, nextState, style, widthDp, heightDp)
+            return if (isCompactSize(widthDp, heightDp)) {
+                buildCompactViews(context, appWidgetId, cache, nextState, widthDp, heightDp)
             } else {
-                buildExpandedViews(context, appWidgetId, cache, nextState, style, widthDp, heightDp)
+                buildExpandedViews(context, appWidgetId, cache, nextState, widthDp, heightDp, nowMillis)
             }
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         internal fun isCompactSize(widthDp: Int, heightDp: Int): Boolean {
@@ -134,70 +142,37 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun applyCardStyle(
-            views: RemoteViews,
-            style: WidgetThemeStyle,
-            widthDp: Int,
-            heightDp: Int,
-            defaultWidthDp: Int,
-            defaultHeightDp: Int
-        ) {
-            when (style) {
-                WidgetThemeStyle.MATERIAL_YOU -> {
-                    views.setViewVisibility(R.id.widget_glass_backdrop, View.GONE)
-                    views.setViewVisibility(R.id.widget_glass_shimmer_flipper, View.GONE)
-                    views.setInt(R.id.widget_min_content, "setBackgroundResource", R.drawable.widget_bg_card)
-                }
-                WidgetThemeStyle.LIQUID_GLASS -> {
-                    val bmpW = if (widthDp > 0) widthDp else defaultWidthDp
-                    val bmpH = if (heightDp > 0) heightDp else defaultHeightDp
-                    val bitmap = WidgetGlassRenderer.createBackdropBitmap(bmpW, bmpH, cornerRadiusDp = 20f)
-                    views.setImageViewBitmap(R.id.widget_glass_backdrop, bitmap)
-                    views.setViewVisibility(R.id.widget_glass_backdrop, View.VISIBLE)
-                    views.setViewVisibility(R.id.widget_glass_shimmer_flipper, View.VISIBLE)
-                    views.setInt(R.id.widget_min_content, "setBackgroundResource", android.R.color.transparent)
-                }
-            }
-        }
-
-        private fun applyTimelineRail(
-            views: RemoteViews,
-            isGlass: Boolean,
-            isOngoing: Boolean
-        ) {
-            val dotRes = when {
-                isGlass -> R.drawable.widget_glass_timeline_dot
-                isOngoing -> R.drawable.widget_timeline_dot_live
-                else -> R.drawable.widget_timeline_dot
-            }
-            val lineRes = when {
-                isGlass -> R.drawable.widget_glass_timeline_line
-                isOngoing -> R.drawable.widget_timeline_line_live
-                else -> R.drawable.widget_timeline_line
-            }
-            views.setImageViewResource(R.id.widget_min_dot, dotRes)
-            views.setImageViewResource(R.id.widget_min_line, lineRes)
-        }
-
-        private fun bindAdaptiveTitle(
+        private fun bindContinuousMarqueeTitle(
+            context: Context,
             views: RemoteViews,
             title: String,
             titleSp: Float,
             primaryColor: Int,
-            allowTwoLines: Boolean,
             contentWidthDp: Int
         ) {
-            val approxCharsPerLine = (contentWidthDp / (titleSp * 0.56f)).toInt().coerceAtLeast(10)
-            val useMarquee = !allowTwoLines || title.length > approxCharsPerLine * 2
+            val measuredWidthDp = LargeScheduleWidgetProvider.measureTextWidthDp(
+                context = context,
+                text = title,
+                textSizeSp = titleSp,
+                bold = true
+            )
+            val useMarquee = measuredWidthDp > contentWidthDp.toFloat()
+
             if (useMarquee) {
                 views.setViewVisibility(R.id.widget_min_title, View.GONE)
-                views.setViewVisibility(R.id.widget_min_title_marquee, View.VISIBLE)
-                views.setTextViewText(R.id.widget_min_title_marquee, title)
-                views.setTextColor(R.id.widget_min_title_marquee, primaryColor)
-                views.setTextViewTextSize(R.id.widget_min_title_marquee, TypedValue.COMPLEX_UNIT_SP, titleSp)
-                views.setBoolean(R.id.widget_min_title_marquee, "setSelected", true)
+                views.setViewVisibility(R.id.widget_min_title_ticker, View.VISIBLE)
+                views.setTextViewText(R.id.widget_min_title_part1, title)
+                views.setTextViewText(R.id.widget_min_title_part2, title)
+                views.setTextColor(R.id.widget_min_title_part1, primaryColor)
+                views.setTextColor(R.id.widget_min_title_part2, primaryColor)
+                views.setTextViewTextSize(R.id.widget_min_title_part1, TypedValue.COMPLEX_UNIT_SP, titleSp)
+                views.setTextViewTextSize(R.id.widget_min_title_part2, TypedValue.COMPLEX_UNIT_SP, titleSp)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    views.setViewLayoutWidth(R.id.widget_min_title_part1, measuredWidthDp, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutWidth(R.id.widget_min_title_part2, measuredWidthDp, TypedValue.COMPLEX_UNIT_DIP)
+                }
             } else {
-                views.setViewVisibility(R.id.widget_min_title_marquee, View.GONE)
+                views.setViewVisibility(R.id.widget_min_title_ticker, View.GONE)
                 views.setViewVisibility(R.id.widget_min_title, View.VISIBLE)
                 views.setTextViewText(R.id.widget_min_title, title)
                 views.setTextColor(R.id.widget_min_title, primaryColor)
@@ -210,55 +185,40 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             cache: WidgetScheduleCache,
             nextState: WidgetNextLessonState?,
-            style: WidgetThemeStyle,
             widthDp: Int,
             heightDp: Int
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_minimal_compact)
             views.setOnClickPendingIntent(R.id.widget_min_root, buildLaunchPendingIntent(context, appWidgetId))
-            applyCardStyle(views, style, widthDp, heightDp, defaultWidthDp = 180, defaultHeightDp = 88)
 
-            val isGlass = style == WidgetThemeStyle.LIQUID_GLASS
-            val primaryColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_primary else R.color.widget_text_primary
-            )
-            val secondaryColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_secondary else R.color.widget_text_secondary
-            )
-            val accentColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_accent else R.color.widget_text_accent
-            )
+            val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
+            val secondaryColor = ContextCompat.getColor(context, R.color.widget_text_secondary)
+            val accentColor = ContextCompat.getColor(context, R.color.widget_text_accent)
 
-            applyTimelineRail(views, isGlass = isGlass, isOngoing = nextState?.isOngoing == true)
-            views.setTextColor(R.id.widget_min_time, accentColor)
             views.setTextColor(R.id.widget_min_room, secondaryColor)
-
             val effW = if (widthDp > 0) widthDp else 170
-            val contentWidthDp = (effW - 36).coerceAtLeast(100)
+            val contentWidthDp = (effW - 22).coerceAtLeast(100)
+            val titleSp = if (heightDp >= 86) 13f else 12f
 
             if (nextState != null) {
                 val lesson = nextState.lesson
                 val type = lesson.resolvedType()
 
-                val timePrefix = when {
-                    nextState.isTomorrow -> "Завтра "
-                    nextState.daysUntil > 1 -> "${DateTimeUtils.shortDayName(lesson.dayOfWeek.toInt())} "
-                    else -> ""
-                }
                 views.setTextViewText(
-                    R.id.widget_min_time,
-                    "$timePrefix${lesson.startTime} — ${lesson.endTime}"
+                    R.id.widget_min_countdown,
+                    nextState.countdownText.uppercase()
+                )
+                views.setTextColor(
+                    R.id.widget_min_countdown,
+                    if (nextState.isOngoing) accentColor else primaryColor
                 )
 
-                bindAdaptiveTitle(
+                bindContinuousMarqueeTitle(
+                    context = context,
                     views = views,
                     title = lesson.title,
-                    titleSp = if (heightDp >= 86) 13.5f else 12.5f,
+                    titleSp = titleSp,
                     primaryColor = primaryColor,
-                    allowTwoLines = false,
                     contentWidthDp = contentWidthDp
                 )
 
@@ -272,23 +232,24 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
                 views.setInt(
                     R.id.widget_min_type_badge,
                     "setBackgroundResource",
-                    WidgetScheduleStore.badgeDrawableFor(type, style)
+                    WidgetScheduleStore.badgeDrawableFor(type)
                 )
                 views.setTextColor(
                     R.id.widget_min_type_badge,
-                    ContextCompat.getColor(context, WidgetScheduleStore.badgeTextColorResFor(type, style))
+                    ContextCompat.getColor(context, WidgetScheduleStore.badgeTextColorResFor(type))
                 )
             } else {
                 views.setTextViewText(
-                    R.id.widget_min_time,
-                    if (cache.lessons.isEmpty()) "MAX" else "Свободно"
+                    R.id.widget_min_countdown,
+                    if (cache.lessons.isEmpty()) "MAX" else "ЗАНЯТИЙ НЕТ"
                 )
-                bindAdaptiveTitle(
+                views.setTextColor(R.id.widget_min_countdown, primaryColor)
+                bindContinuousMarqueeTitle(
+                    context = context,
                     views = views,
-                    title = if (cache.lessons.isEmpty()) "Загрузите расписание" else "Пар нет",
-                    titleSp = 13f,
-                    primaryColor = primaryColor,
-                    allowTwoLines = false,
+                    title = if (cache.lessons.isEmpty()) "Загрузите расписание" else "Свободно",
+                    titleSp = titleSp,
+                    primaryColor = secondaryColor,
                     contentWidthDp = contentWidthDp
                 )
                 views.setViewVisibility(R.id.widget_min_meta_row, View.GONE)
@@ -302,37 +263,24 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             cache: WidgetScheduleCache,
             nextState: WidgetNextLessonState?,
-            style: WidgetThemeStyle,
             widthDp: Int,
-            heightDp: Int
+            heightDp: Int,
+            nowMillis: Long
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_minimal_schedule)
             views.setOnClickPendingIntent(R.id.widget_min_root, buildLaunchPendingIntent(context, appWidgetId))
-            applyCardStyle(views, style, widthDp, heightDp, defaultWidthDp = 320, defaultHeightDp = 104)
 
-            val isGlass = style == WidgetThemeStyle.LIQUID_GLASS
-            val primaryColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_primary else R.color.widget_text_primary
-            )
-            val secondaryColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_secondary else R.color.widget_text_secondary
-            )
-            val accentColor = ContextCompat.getColor(
-                context,
-                if (isGlass) R.color.widget_glass_text_accent else R.color.widget_text_accent
-            )
+            val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
+            val secondaryColor = ContextCompat.getColor(context, R.color.widget_text_secondary)
+            val mutedColor = ContextCompat.getColor(context, R.color.widget_text_muted)
+            val accentColor = ContextCompat.getColor(context, R.color.widget_text_accent)
+            val activeHeadlineColor = ContextCompat.getColor(context, R.color.widget_on_countdown_live)
 
-            applyTimelineRail(views, isGlass = isGlass, isOngoing = nextState?.isOngoing == true)
             views.setTextColor(R.id.widget_min_time, accentColor)
+            views.setTextColor(R.id.widget_min_clock, mutedColor)
+            views.setTextViewText(R.id.widget_min_clock, DateTimeUtils.formatCurrentClock(nowMillis))
             views.setTextColor(R.id.widget_min_room, secondaryColor)
             views.setInt(R.id.widget_min_pin, "setColorFilter", secondaryColor)
-            views.setInt(
-                R.id.widget_min_refresh,
-                "setBackgroundResource",
-                if (isGlass) R.drawable.widget_glass_bg_pill else R.drawable.widget_bg_pill
-            )
             views.setInt(R.id.widget_min_refresh, "setColorFilter", accentColor)
 
             val refreshIntent = Intent(context, MinimalScheduleWidgetProvider::class.java).apply {
@@ -347,26 +295,37 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_min_refresh, refreshPending)
 
             val effW = if (widthDp > 0) widthDp else 310
-            val effH = if (heightDp > 0) heightDp else 104
-            val allowTwoLines = effH >= TALL_HEIGHT_THRESHOLD_DP
-            val titleSp = when {
-                effH >= 140 -> 18f
-                effH >= TALL_HEIGHT_THRESHOLD_DP -> 16.5f
-                effH >= 84 -> 14.5f
-                else -> 13.2f
+            val effH = if (heightDp > 0) heightDp else 108
+            val headlineSp = when {
+                effH >= 140 -> 21f
+                effH >= TALL_HEIGHT_THRESHOLD_DP -> 19f
+                effH >= 88 -> 17f
+                else -> 15.5f
             }
-            val timeSp = if (effH >= TALL_HEIGHT_THRESHOLD_DP) 13.5f else 12.2f
-            val roomSp = if (effH >= TALL_HEIGHT_THRESHOLD_DP) 12f else 11f
-            val badgeSp = if (effH >= TALL_HEIGHT_THRESHOLD_DP) 10.5f else 9.8f
-            val contentWidthDp = (effW - 44).coerceAtLeast(140)
+            val titleSp = when {
+                effH >= 140 -> 14.5f
+                effH >= TALL_HEIGHT_THRESHOLD_DP -> 13.8f
+                else -> 13f
+            }
+            val timeSp = if (effW < 280) 11.2f else 12f
+            val roomSp = if (effH >= TALL_HEIGHT_THRESHOLD_DP) 11.5f else 10.8f
+            val badgeSp = if (effH >= TALL_HEIGHT_THRESHOLD_DP) 10.2f else 9.5f
+            val contentWidthDp = (effW - 48).coerceAtLeast(130)
 
             views.setTextViewTextSize(R.id.widget_min_time, TypedValue.COMPLEX_UNIT_SP, timeSp)
+            views.setTextViewTextSize(R.id.widget_min_countdown, TypedValue.COMPLEX_UNIT_SP, headlineSp)
             views.setTextViewTextSize(R.id.widget_min_room, TypedValue.COMPLEX_UNIT_SP, roomSp)
             views.setTextViewTextSize(R.id.widget_min_type_badge, TypedValue.COMPLEX_UNIT_SP, badgeSp)
 
             if (nextState != null) {
                 val lesson = nextState.lesson
                 val type = lesson.resolvedType()
+
+                views.setInt(
+                    R.id.widget_min_hero_box,
+                    "setBackgroundResource",
+                    if (nextState.isOngoing) R.drawable.widget_bg_hero_active else R.drawable.widget_bg_hero
+                )
 
                 val timePrefix = when {
                     nextState.isTomorrow -> "Завтра • "
@@ -378,29 +337,18 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
                     "$timePrefix${lesson.startTime} — ${lesson.endTime}"
                 )
 
-                views.setViewVisibility(R.id.widget_min_countdown, View.VISIBLE)
-                views.setTextViewText(R.id.widget_min_countdown, nextState.countdownText)
-                val countdownBg = when {
-                    isGlass && nextState.isOngoing -> R.drawable.widget_glass_bg_countdown_live
-                    isGlass -> R.drawable.widget_glass_bg_countdown_next
-                    nextState.isOngoing -> R.drawable.widget_bg_countdown_inline_live
-                    else -> R.drawable.widget_bg_pill_active
-                }
-                val countdownFg = when {
-                    isGlass && nextState.isOngoing -> R.color.widget_glass_on_countdown_live
-                    isGlass -> R.color.widget_glass_on_countdown_next
-                    nextState.isOngoing -> R.color.widget_on_badge_practice
-                    else -> R.color.widget_on_pill_active
-                }
-                views.setInt(R.id.widget_min_countdown, "setBackgroundResource", countdownBg)
-                views.setTextColor(R.id.widget_min_countdown, ContextCompat.getColor(context, countdownFg))
+                views.setTextViewText(R.id.widget_min_countdown, nextState.countdownText.uppercase())
+                views.setTextColor(
+                    R.id.widget_min_countdown,
+                    if (nextState.isOngoing) activeHeadlineColor else primaryColor
+                )
 
-                bindAdaptiveTitle(
+                bindContinuousMarqueeTitle(
+                    context = context,
                     views = views,
                     title = lesson.title,
                     titleSp = titleSp,
-                    primaryColor = primaryColor,
-                    allowTwoLines = allowTwoLines,
+                    primaryColor = if (nextState.isOngoing) activeHeadlineColor else primaryColor,
                     contentWidthDp = contentWidthDp
                 )
 
@@ -414,40 +362,33 @@ class MinimalScheduleWidgetProvider : AppWidgetProvider() {
                 views.setInt(
                     R.id.widget_min_type_badge,
                     "setBackgroundResource",
-                    WidgetScheduleStore.badgeDrawableFor(type, style)
+                    WidgetScheduleStore.badgeDrawableFor(type)
                 )
                 views.setTextColor(
                     R.id.widget_min_type_badge,
-                    ContextCompat.getColor(context, WidgetScheduleStore.badgeTextColorResFor(type, style))
+                    ContextCompat.getColor(context, WidgetScheduleStore.badgeTextColorResFor(type))
                 )
             } else {
+                views.setInt(
+                    R.id.widget_min_hero_box,
+                    "setBackgroundResource",
+                    R.drawable.widget_bg_hero
+                )
                 views.setTextViewText(
                     R.id.widget_min_time,
-                    if (cache.lessons.isEmpty()) "ВУЗ Таймлайн" else "Свободно"
+                    if (cache.lessons.isEmpty()) "ВУЗ Таймлайн" else "Расписание"
                 )
-                views.setViewVisibility(R.id.widget_min_countdown, View.VISIBLE)
                 views.setTextViewText(
                     R.id.widget_min_countdown,
-                    if (cache.lessons.isEmpty()) "MAX" else "00:00:00"
+                    if (cache.lessons.isEmpty()) "НЕТ ДАННЫХ" else "ЗАНЯТИЙ НЕТ"
                 )
-                views.setInt(
-                    R.id.widget_min_countdown,
-                    "setBackgroundResource",
-                    if (isGlass) R.drawable.widget_glass_bg_pill else R.drawable.widget_bg_pill
-                )
-                views.setTextColor(
-                    R.id.widget_min_countdown,
-                    ContextCompat.getColor(
-                        context,
-                        if (isGlass) R.color.widget_glass_on_pill else R.color.widget_on_pill
-                    )
-                )
-                bindAdaptiveTitle(
+                views.setTextColor(R.id.widget_min_countdown, primaryColor)
+                bindContinuousMarqueeTitle(
+                    context = context,
                     views = views,
                     title = if (cache.lessons.isEmpty()) "Расписание ещё не загружено" else "В ближайшие дни пар нет",
-                    titleSp = 14f,
-                    primaryColor = primaryColor,
-                    allowTwoLines = allowTwoLines,
+                    titleSp = 13f,
+                    primaryColor = secondaryColor,
                     contentWidthDp = contentWidthDp
                 )
                 views.setViewVisibility(R.id.widget_min_meta_row, View.GONE)

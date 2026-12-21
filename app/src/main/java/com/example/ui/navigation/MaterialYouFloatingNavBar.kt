@@ -160,7 +160,7 @@ fun MaterialYouFloatingNavBar(
     val barContainerColor = colorScheme.surfaceColorAtElevation(6.dp)
     val barBorderColor = colorScheme.outlineVariant.copy(alpha = 0.72f)
     val pillStartColor = colorScheme.primaryContainer
-    val pillEndColor = lerp(colorScheme.primaryContainer, colorScheme.secondaryContainer, 0.42f)
+    val pillEndColor = colorScheme.primaryContainer
     val pillBorderColor = colorScheme.primary.copy(alpha = pillBorderAlpha)
 
     Box(

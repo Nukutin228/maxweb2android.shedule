@@ -4,213 +4,160 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/widget_glass_backdrop"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:visibility="gone" />
-
-    <ViewFlipper
-        android:id="@+id/widget_glass_shimmer_flipper"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:autoStart="true"
-        android:flipInterval="750"
-        android:inAnimation="@android:anim/fade_in"
-        android:outAnimation="@android:anim/fade_out"
-        android:visibility="gone">
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_0"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_1"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_2"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_3"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_4"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/widget_glass_shimmer_5"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
-    </ViewFlipper>
-
     <LinearLayout
         android:id="@+id/widget_min_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/widget_bg_card"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingLeft="12dp"
         android:paddingTop="9dp"
         android:paddingRight="12dp"
         android:paddingBottom="9dp">
 
-        <!-- Left Timeline Rail: Dot + Vertical Accent Line filling 100% height -->
+        <!-- Top row: Lesson time + live clock + Refresh orb -->
         <LinearLayout
-            android:id="@+id/widget_min_rail"
-            android:layout_width="12dp"
-            android:layout_height="match_parent"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/widget_min_dot"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="4dp"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_timeline_dot" />
-
-            <ImageView
-                android:id="@+id/widget_min_line"
-                android:layout_width="2dp"
-                android:layout_height="0dp"
-                android:layout_marginTop="3dp"
-                android:layout_marginBottom="2dp"
+            <TextView
+                android:id="@+id/widget_min_time"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_timeline_line" />
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="13:50 — 15:20"
+                android:textColor="@color/widget_text_accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_min_clock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="14:53"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/widget_min_refresh"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_bg_pill"
+                android:contentDescription="@string/widget_refresh_desc"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_refresh"
+                android:tint="@color/widget_text_accent" />
         </LinearLayout>
 
-        <!-- Right Stretched Lesson Column -->
+        <!-- Hero Card: Big Bold Countdown + 2-Line Discipline, Auditorium & Type -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:id="@+id/widget_min_hero_box"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:background="@drawable/widget_bg_hero"
+            android:clipChildren="true"
+            android:clipToPadding="true"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingLeft="11dp"
+            android:paddingTop="7dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="7dp">
 
-            <!-- Top row: Lesson time + Inline countdown pill + Refresh icon -->
-            <LinearLayout
+            <TextView
+                android:id="@+id/widget_min_countdown"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="ДО НАЧАЛА: 00:25"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/widget_min_time"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="13:50 — 15:20"
-                    android:textColor="@color/widget_text_accent"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_min_countdown"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/widget_bg_pill_active"
-                    android:ellipsize="end"
-                    android:fontFeatureSettings="tnum"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:paddingLeft="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingRight="8dp"
-                    android:paddingBottom="2dp"
-                    android:text="00:00:25"
-                    android:textColor="@color/widget_on_pill_active"
-                    android:textSize="10.5sp"
-                    android:textStyle="bold" />
-
-                <ImageView
-                    android:id="@+id/widget_min_refresh"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/widget_bg_pill"
-                    android:contentDescription="@string/widget_refresh_desc"
-                    android:padding="4dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_widget_refresh"
-                    android:tint="@color/widget_text_accent" />
-            </LinearLayout>
-
-            <!-- Stretched Center Title Container: switches cleanly between 2-line wrap and smooth TV-ticker marquee -->
+            <!-- Line 1: Discipline Title (Static or Continuous Horizontal Marquee) -->
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:clipChildren="true"
+                android:clipToPadding="true">
 
                 <TextView
                     android:id="@+id/widget_min_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
-                    android:lineSpacingMultiplier="0.96"
-                    android:maxLines="2"
+                    android:maxLines="1"
                     android:text="Нет ближайших пар"
                     android:textColor="@color/widget_text_primary"
-                    android:textSize="15sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/widget_min_title_marquee"
+                <ViewFlipper
+                    android:id="@+id/widget_min_title_ticker"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
-                    android:ellipsize="marquee"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
-                    android:includeFontPadding="false"
-                    android:marqueeRepeatLimit="marquee_forever"
-                    android:scrollHorizontally="true"
-                    android:singleLine="true"
-                    android:textColor="@color/widget_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
+                    android:autoStart="true"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:flipInterval="5000"
+                    android:inAnimation="@anim/widget_marquee_in"
+                    android:outAnimation="@anim/widget_marquee_out"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/widget_min_title_part1"
+                        android:layout_width="340dp"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="none"
+                        android:gravity="center_vertical|start"
+                        android:includeFontPadding="false"
+                        android:scrollHorizontally="true"
+                        android:singleLine="true"
+                        android:textColor="@color/widget_text_primary"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_min_title_part2"
+                        android:layout_width="340dp"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="none"
+                        android:gravity="center_vertical|start"
+                        android:includeFontPadding="false"
+                        android:scrollHorizontally="true"
+                        android:singleLine="true"
+                        android:textColor="@color/widget_text_primary"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+                </ViewFlipper>
             </FrameLayout>
 
-            <!-- Bottom row: Pin + Room + Full Lesson Type Badge -->
+            <!-- Line 2: Pin + Room + Full Lesson Type Badge -->
             <LinearLayout
                 android:id="@+id/widget_min_meta_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 

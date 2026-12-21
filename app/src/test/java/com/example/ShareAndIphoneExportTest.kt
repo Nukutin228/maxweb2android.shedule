@@ -70,7 +70,7 @@ class ShareAndIphoneExportTest {
         assertTrue(ics.contains("BEGIN:VCALENDAR"))
         assertTrue(ics.contains("END:VCALENDAR"))
         assertTrue(ics.contains("X-WR-CALNAME:Пары • С261-02"))
-        assertTrue(ics.contains("SUMMARY:[ЛЕК] Высшая математика\\, п/г 1"))
+        assertTrue(ics.contains("SUMMARY:[Лекция] Высшая математика\\, п/г 1"))
         assertTrue(ics.contains("DTSTART:20261119T094000"))
         assertTrue(ics.contains("DTEND:20261119T111000"))
         assertTrue(ics.contains("LOCATION:2-26"))

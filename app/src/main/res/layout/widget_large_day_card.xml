@@ -1,0 +1,1481 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Shared day card across BUTTONS, STACK, and FEED modes -->
+    <LinearLayout
+        android:id="@+id/widget_large_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg_card"
+        android:orientation="vertical"
+        android:paddingLeft="13dp"
+        android:paddingTop="10dp"
+        android:paddingRight="13dp"
+        android:paddingBottom="9dp">
+
+        <!-- Header: Bold Day + Date | [‹] Relative Day Pill [›] | Clock | Refresh -->
+        <LinearLayout
+            android:id="@+id/widget_large_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_large_date"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.96"
+                android:maxLines="2"
+                android:text="Вторник\n16 декабря"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_card_prev_btn"
+                android:layout_width="25dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/widget_bg_pill"
+                android:clickable="true"
+                android:contentDescription="@string/widget_prev_day_desc"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="‹"
+                android:textColor="@color/widget_text_accent"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_card_today_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/widget_bg_pill_active"
+                android:clickable="true"
+                android:contentDescription="@string/widget_jump_today_desc"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:minHeight="26dp"
+                android:paddingLeft="9dp"
+                android:paddingTop="4dp"
+                android:paddingRight="9dp"
+                android:paddingBottom="4dp"
+                android:text="@string/widget_day_today"
+                android:textColor="@color/widget_on_pill_active"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_card_next_btn"
+                android:layout_width="25dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="5dp"
+                android:background="@drawable/widget_bg_pill"
+                android:clickable="true"
+                android:contentDescription="@string/widget_next_day_desc"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="›"
+                android:textColor="@color/widget_text_accent"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_large_clock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="5dp"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="14:53"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/widget_card_refresh_btn"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/widget_bg_pill"
+                android:clickable="true"
+                android:contentDescription="@string/widget_refresh_desc"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_widget_refresh"
+                android:tint="@color/widget_text_accent" />
+        </LinearLayout>
+
+        <!-- Block 1: Hero Status Card (Countdown + Duplicated Discipline Marquee + Room & Type) -->
+        <LinearLayout
+            android:id="@+id/widget_hero_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:background="@drawable/widget_bg_hero"
+            android:clipChildren="true"
+            android:clipToPadding="true"
+            android:orientation="vertical"
+            android:paddingLeft="11dp"
+            android:paddingTop="8dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:id="@+id/widget_hero_headline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="ДО НАЧАЛА: 00:25"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <!-- Hero Subtitle Line 1: Discipline Title (Static or Continuous Horizontal Marquee) -->
+            <FrameLayout
+                android:id="@+id/widget_hero_title_wrap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:clipChildren="true"
+                android:clipToPadding="true">
+
+                <TextView
+                    android:id="@+id/widget_hero_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Расписание"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <ViewFlipper
+                    android:id="@+id/widget_hero_title_ticker"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autoStart="true"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:flipInterval="5000"
+                    android:inAnimation="@anim/widget_marquee_in"
+                    android:outAnimation="@anim/widget_marquee_out"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/widget_hero_title_part1"
+                        android:layout_width="340dp"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="none"
+                        android:gravity="center_vertical|start"
+                        android:includeFontPadding="false"
+                        android:scrollHorizontally="true"
+                        android:singleLine="true"
+                        android:textColor="@color/widget_text_secondary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_hero_title_part2"
+                        android:layout_width="340dp"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="none"
+                        android:gravity="center_vertical|start"
+                        android:includeFontPadding="false"
+                        android:scrollHorizontally="true"
+                        android:singleLine="true"
+                        android:textColor="@color/widget_text_secondary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                </ViewFlipper>
+            </FrameLayout>
+
+            <!-- Hero Subtitle Line 2: Pin + Room + Full Lesson Type Pill -->
+            <LinearLayout
+                android:id="@+id/widget_hero_meta_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/widget_hero_pin"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_location"
+                    android:tint="@color/widget_text_secondary" />
+
+                <TextView
+                    android:id="@+id/widget_hero_room"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="3 • ауд. 6а"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/widget_hero_type"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/widget_bg_badge_practice"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingLeft="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingRight="7dp"
+                    android:paddingBottom="2dp"
+                    android:text="Практика"
+                    android:textColor="@color/widget_on_badge_practice"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Empty state inside rounded list block -->
+        <LinearLayout
+            android:id="@+id/widget_large_empty_container"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="7dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_bg_list_container"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_large_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="На этот день занятий нет"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_large_empty_countdown"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/widget_bg_pill_active"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingLeft="10dp"
+                android:paddingTop="4dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="4dp"
+                android:text="До начала: 14:20"
+                android:textColor="@color/widget_on_pill_active"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Block 2: Numbered Schedule List Card with Framed Lessons -->
+        <LinearLayout
+            android:id="@+id/widget_rows_container"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="7dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_bg_list_container"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <!-- Row 0 -->
+            <LinearLayout
+                android:id="@+id/widget_row_0"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_0_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="1"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_0_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_0_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_0_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_0_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_0_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_0_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_0_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_0_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_0_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="13:50–15:20"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_0_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 1 -->
+            <LinearLayout
+                android:id="@+id/widget_row_1"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_1_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="2"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_1_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_1_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_1_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_1_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_1_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_1_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_1_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_1_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_1_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="15:30–17:00"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_1_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 2 -->
+            <LinearLayout
+                android:id="@+id/widget_row_2"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_2_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="3"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_2_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_2_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_2_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_2_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_2_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_2_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_2_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_2_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_2_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="17:10–18:40"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_2_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 3 -->
+            <LinearLayout
+                android:id="@+id/widget_row_3"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_3_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="4"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_3_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_3_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_3_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_3_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_3_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_3_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_3_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_3_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_3_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="18:50–20:20"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_3_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 4 -->
+            <LinearLayout
+                android:id="@+id/widget_row_4"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_4_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="5"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_4_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_4_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_4_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_4_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_4_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_4_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_4_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_4_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_4_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="20:30–22:00"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_4_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Row 5 -->
+            <LinearLayout
+                android:id="@+id/widget_row_5"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_bg_row_item"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingTop="4dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_row_5_num"
+                    android:layout_width="16dp"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="6"
+                    android:textColor="@color/widget_text_muted"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
+                    android:orientation="vertical">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="true"
+                        android:clipToPadding="true">
+
+                        <TextView
+                            android:id="@+id/widget_row_5_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ViewFlipper
+                            android:id="@+id/widget_row_5_title_ticker"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoStart="true"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:flipInterval="5000"
+                            android:inAnimation="@anim/widget_marquee_in"
+                            android:outAnimation="@anim/widget_marquee_out"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/widget_row_5_title_part1"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/widget_row_5_title_part2"
+                                android:layout_width="320dp"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="none"
+                                android:gravity="center_vertical|start"
+                                android:includeFontPadding="false"
+                                android:scrollHorizontally="true"
+                                android:singleLine="true"
+                                android:textColor="@color/widget_text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+                        </ViewFlipper>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:id="@+id/widget_row_5_meta"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_row_5_pin"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_widget_location"
+                            android:tint="@color/widget_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/widget_row_5_room"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/widget_text_secondary"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/widget_row_5_type"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/widget_bg_badge_practice"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingLeft="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingRight="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="@color/widget_on_badge_practice"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_row_5_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="22:10–23:40"
+                        android:textColor="@color/widget_text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_row_5_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@drawable/widget_bg_pill_active"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingLeft="5dp"
+                        android:paddingTop="1dp"
+                        android:paddingRight="5dp"
+                        android:paddingBottom="1dp"
+                        android:textColor="@color/widget_on_pill_active"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_large_more"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:gravity="end"
+                android:includeFontPadding="false"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Footer: Left "Расписание" + Right "5 пар" (+ swipe position cue) -->
+        <LinearLayout
+            android:id="@+id/widget_large_footer_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_large_footer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Расписание"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/widget_large_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="5 пар"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_large_stack_pos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_bg_pill"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingLeft="7dp"
+                android:paddingTop="2dp"
+                android:paddingRight="7dp"
+                android:paddingBottom="2dp"
+                android:text="↕ 3/9"
+                android:textColor="@color/widget_on_pill"
+                android:textSize="9.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

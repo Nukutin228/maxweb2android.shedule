@@ -66,6 +66,10 @@
             android:label="@string/widget_large_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_LARGE_STACK_CLICK" />
+                <action android:name="com.example.widget.ACTION_LARGE_JUMP_TODAY" />
+                <action android:name="com.example.widget.ACTION_LARGE_PREV_DAY" />
+                <action android:name="com.example.widget.ACTION_LARGE_NEXT_DAY" />
                 <action android:name="com.example.widget.ACTION_LARGE_SET_DAY" />
                 <action android:name="com.example.widget.ACTION_LARGE_TOGGLE_DAY" />
                 <action android:name="com.example.widget.ACTION_LARGE_REFRESH" />
@@ -74,6 +78,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_large_info" />
         </receiver>
+
+        <service
+            android:name=".widget.ScheduleDayStackService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
